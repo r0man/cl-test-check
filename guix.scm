@@ -1,0 +1,45 @@
+;;; guix.scm --- Guix package and development environment for test-check
+;;;
+;;; Development shell:   guix shell -D -f guix.scm
+;;; Run the test suite:  guix shell -D -f guix.scm -- make test
+;;; Build the package:   guix build -f guix.scm
+
+(use-modules (guix build-system asdf)
+             (guix gexp)
+             (guix git-download)
+             ((guix licenses) #:prefix license:)
+             (guix packages)
+             (gnu packages lisp-check) ;sbcl-parachute
+             (gnu packages lisp-xyz))
+
+(define %source-dir (dirname (current-filename)))
+
+(define-public sbcl-test-check
+  (package
+    (name "sbcl-test-check")
+    (version "0.1.0")
+    (source (local-file %source-dir "cl-test-check-checkout"
+                        #:recursive? #t
+                        #:select? (or (git-predicate %source-dir)
+                                      (const #t))))
+    (build-system asdf-build-system/sbcl)
+    (arguments
+     (list #:asd-systems ''("test-check"
+                            "test-check/stateful"
+                            "test-check/parachute")
+           #:asd-test-systems ''("test-check/tests")))
+    (inputs (list sbcl-alexandria
+                  sbcl-bordeaux-threads
+                  sbcl-closer-mop
+                  sbcl-parachute))
+    (home-page "https://github.com/r0man/cl-test-check")
+    (synopsis "Property-based and stateful testing for Common Lisp")
+    (description
+     "@code{test-check} is a property-based testing library for Common Lisp
+with first-class support for stateful, model-based testing in the style of
+Quviq QuickCheck's @code{eqc_statem}, including parallel tests that find race
+conditions.  Shrinking works on recorded choice sequences, and failures are
+reported as runnable Lisp.")
+    (license license:expat)))
+
+sbcl-test-check
