@@ -14,8 +14,15 @@
 ;; the declarations a compiled caller in this file fails with "declared to
 ;; return NIL returned 1 value" when the mock answers, at the latest under
 ;; (debug 3), where the call is no tail call.
+;;
+;; The declarations stand before the first caller in the file.  ECL calls
+;; a function of the file it compiles directly, without its name, unless
+;; the function is known to be NOTINLINE by then; FETCH-RATE, defined
+;; further down, is called in a test above its definition.
 (declaim (notinline create-charge)
          (ftype (function (t t) t) create-charge))
+(declaim (notinline fetch-rate)
+         (ftype (function (t) t) fetch-rate))
 (defun create-charge (account amount)
   "The real payment gateway.  No test may reach it."
   (error "The real payment gateway was called: ~S ~S." account amount))
@@ -292,9 +299,9 @@ callouts of any command."
          (form (printed-form text)))
     ;; Each answer is printed with the call it answers; the receipt, which
     ;; is not expected, is named too, so that it stays mocked.
-    (true (contains-p (format nil "(st:with-answers ((charge (create-charge ~
+    (true (contains-p (as-printed (format nil "(st:with-answers ((charge (create-charge ~
 st:_ 1) (st:make-signalled :type (quote gateway-timeout))) (receipt ~
-(send-mail))) (checkout 1))")
+(send-mail))) (checkout 1))"))
                       text))
     ;; Read and evaluated, the form makes the same calls with the same
     ;; answers: the charge times out, and the buggy shop books it.  It
@@ -309,8 +316,8 @@ st:_ 1) (st:make-signalled :type (quote gateway-timeout))) (receipt ~
     (let* ((result (failing-shop-result :big-amount))
            (text (report-text (tc:result-failure result)))
            (form (printed-form text)))
-      (true (contains-p (format nil "(st:with-answers ((charge (create-charge ~
-st:_ 5) :ok) (receipt (send-mail st:_ st:_ 5) :sent)) (checkout 5))")
+      (true (contains-p (as-printed (format nil "(st:with-answers ((charge (create-charge ~
+st:_ 5) :ok) (receipt (send-mail st:_ st:_ 5) :sent)) (checkout 5))"))
                         text))
       (without-callout-registry
         (is eql 6 (let ((*shop-bug* :big-amount))
@@ -553,7 +560,7 @@ callout and the answers."
            (text (report-text (tc:result-failure result)))
            (form (printed-form text)))
       (is equal '(:unexpected-call enroll) (failure-detail result))
-      (true (contains-p "(st:with-answers ((welcome (send-mail))) (enroll "
+      (true (contains-p (as-printed "(st:with-answers ((welcome (send-mail))) (enroll ")
                         text))
       (without-callout-registry
         (let ((condition
@@ -677,9 +684,9 @@ callout and the answers."
          (text (with-output-to-string (stream)
                  (st:write-sequence-form sequence stream))))
     (is equal '((broadcast 2)) (calls sequence))
-    (true (contains-p (format nil "(st:with-answers ((notice (push-notice ~
+    (true (contains-p (as-printed (format nil "(st:with-answers ((notice (push-notice ~
 st:_ :news &rest st:_) :dropped :delivered) (summary (push-notice st:_ ~
-:summary :urgent t) :noted)) (broadcast 2))")
+:summary :urgent t) :noted)) (broadcast 2))"))
                       text))))
 
 (defun broadcast (channel copies)
@@ -829,7 +836,7 @@ st:_ :news &rest st:_) :dropped :delivered) (summary (push-notice st:_ ~
 ;; A function that only signals is known to the compiler never to return,
 ;; and compiled callers in this file rely on that.  A function that is to
 ;; be replaced must not make such a promise.
-(declaim (ftype (function (t) t) mock-desk-rate))
+(declaim (notinline mock-desk-rate) (ftype (function (t) t) mock-desk-rate))
 (defun mock-desk-rate (currency)
   (error "The real rate desk was called for ~S." currency))
 
@@ -979,7 +986,7 @@ different answers."
 (defvar *mock-wire-real-calls* 0
   "How often the real wire service was reached.")
 
-(declaim (ftype (function (t) t) mock-wire-send))
+(declaim (notinline mock-wire-send) (ftype (function (t) t) mock-wire-send))
 (defun mock-wire-send (amount)
   "The real wire service."
   (incf *mock-wire-real-calls*)
@@ -1565,8 +1572,8 @@ different answers."
                  (st:write-sequence-form sequence stream))))
     (false (contains-p "#<" text))
     (true (contains-p "(let* ((v1 (mock-latch-open)))" text))
-    (true (contains-p (format nil "(st:with-answers ((sent (mock-gate v1) ~
-:ok)) (mock-latch-ping))")
+    (true (contains-p (as-printed (format nil "(st:with-answers ((sent (mock-gate v1) ~
+:ok)) (mock-latch-ping))"))
                       text))
     ;; The text reads, and the form runs as it stands.
     (is eq :ok (st:with-context (mock-latch-model)

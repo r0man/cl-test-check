@@ -13,7 +13,8 @@
 defined: each clause is (NAME DOCSTRING)."
   `(progn
      ,@(loop for (name docstring) in names-and-docstrings
-             collect `(setf (documentation ',name 'function) ,docstring))))
+             collect `(test.check.impl:set-function-documentation
+                        ',name ,docstring))))
 
 ;;; ------------------------------------------------------------------
 ;;; Specification errors
@@ -129,8 +130,9 @@ An instance is one call: the class names the command, and each slot of a
 subclass holds one argument, which may be symbolic until the command is
 executed."))
 
-(setf (documentation 'command-answers 'function)
-      "The callout answers of COMMAND, a list of (NAME ANSWER) entries in
+(test.check.impl:set-function-documentation
+ 'command-answers
+ "The callout answers of COMMAND, a list of (NAME ANSWER) entries in
 the order of the command's callouts.  Answers are generated values and
 therefore real in the symbolic phase too.")
 

@@ -140,7 +140,7 @@
     (true (contains-p "x = 10" text))
     ;; The form is printed in the package of the property, so it reads as
     ;; it was written.
-    (true (contains-p "(tc:is (< x 10)) was false" text))
+    (true (contains-p (as-printed "(tc:is (< x 10)) was false") text))
     (true (contains-p "seed 9, case seed" text))))
 
 (define-test the-report-protocol-is-extensible

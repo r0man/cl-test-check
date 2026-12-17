@@ -288,7 +288,11 @@
                           (lambda ()
                             (let ((child (st:make-environment
                                           :parent parent)))
-                              (loop until start)
+                              ;; The call in the loop makes the thread
+                              ;; read START again: a compiler may read a
+                              ;; variable that an empty loop does not
+                              ;; change once only, as ECL's does.
+                              (loop until start do (bt:thread-yield))
                               (st:resolve (st:call 'make-fresh-token (v 1))
                                           child))))))
          (tokens (progn (setf start t)
@@ -499,12 +503,13 @@ syntax, reading it back and loading it."
                       'car :key nil
                       (make-symbol "UNINTERNED")
                       (make-hash-table) #'car (make-instance 'counter))))
-    #+sbcl
-    (let* ((infinity sb-ext:double-float-positive-infinity)
-           (nan (sb-int:with-float-traps-masked (:invalid)
-                  (- infinity infinity))))
-      (setf values (list* infinity sb-ext:single-float-negative-infinity nan
-                          (complex 0d0 infinity) values)))
+    ;; The floats that are not finite, where the Lisp has them.
+    (let ((infinity (tc::special-float 'double-float :positive-infinity))
+          (negative (tc::special-float 'single-float :negative-infinity))
+          (nan (tc::special-float 'double-float :nan)))
+      (when (and infinity negative nan)
+        (setf values (list* infinity negative nan (complex 0d0 infinity)
+                            values))))
     (dolist (value values)
       (flet ((accepted (value)
                (handler-case (progn (st:data-form value) t)

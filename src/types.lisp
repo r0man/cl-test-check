@@ -105,7 +105,28 @@ one of them is exclusive."
   (float-type-generator #'gen:double low high))
 
 (define-type-generator long-float (&optional (low '*) (high '*))
-  (float-type-generator #'gen:double low high))
+  (if (subtypep 'long-float 'double-float)
+      (float-type-generator #'gen:double low high)
+      ;; LONG-FLOAT is a format of its own here.  The values are those of
+      ;; DOUBLE-FLOAT in that format, held to bounds that no double meets.
+      (let ((min (bound-value low))
+            (max (bound-value high)))
+        (flet ((double-bound (bound)
+                 (and bound
+                      (max most-negative-double-float
+                           (min most-positive-double-float
+                                (rational bound))))))
+          (real-bounds-generator
+           (gen:fmap (lambda (value)
+                       (let ((value (coerce value 'long-float)))
+                         (cond ((and min (< value min))
+                                (coerce min 'long-float))
+                               ((and max (> value max))
+                                (coerce max 'long-float))
+                               (t value))))
+                     (gen:double :min (double-bound min)
+                                 :max (double-bound max)))
+           low high)))))
 
 (define-type-generator float (&optional (low '*) (high '*))
   (gen:one-of (float-type-generator #'gen:double low high)

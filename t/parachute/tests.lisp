@@ -47,7 +47,14 @@ quiet unless they say otherwise."
     ;; The description is the report test-check would have printed.
     (true (search "FAILING-PROPERTY falsified after" (p:description result)))
     (true (search "x = 10" text))
-    (true (search "(tc:is (< x 10)) was false" text))
+    ;; The form as the printer shows it in the package of the property:
+    ;; with the local nickname of its package on SBCL, and with the name
+    ;; of the package on ECL.
+    (true (search (let ((*package* (find-package
+                                    '#:test.check.parachute.fixtures))
+                        (*print-case* :downcase))
+                    (format nil "(~S (< x 10)) was false" 'tc:is))
+                  text))
     (true (search ":case-seed" text))
     (true (search "The property" text))))
 

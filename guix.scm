@@ -3,6 +3,13 @@
 ;;; Development shell:   guix shell -D -f guix.scm
 ;;; Run the test suite:  guix shell -D -f guix.scm -- make test
 ;;; Build the package:   guix build -f guix.scm
+;;;
+;;; The file evaluates to the package for SBCL.  It also defines the package
+;;; for ECL, ecl-test-check, which the file guix-ecl.scm evaluates to:
+;;;
+;;; Development shell:   guix shell -D -f guix-ecl.scm
+;;; Run the test suite:  guix shell -D -f guix-ecl.scm -- make test LISP=ecl
+;;; Build the package:   guix build -f guix-ecl.scm
 
 (use-modules (guix build-system asdf)
              (guix gexp)
@@ -41,5 +48,8 @@ Quviq QuickCheck's @code{eqc_statem}, including parallel tests that find race
 conditions.  Shrinking works on recorded choice sequences, and failures are
 reported as runnable Lisp.")
     (license license:expat)))
+
+(define-public ecl-test-check
+  (sbcl-package->ecl-package sbcl-test-check))
 
 sbcl-test-check

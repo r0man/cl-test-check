@@ -88,7 +88,7 @@
          (text (report-text (tc:result-failure result))))
     (is equal '(:postcondition withdraw) (failure-detail result))
     (is equal '((unlock) (withdraw 1)) (calls (minimal-sequence result)))
-    (true (contains-p "(st:catching (withdraw 1))" text))
+    (true (contains-p (as-printed "(st:catching (withdraw 1))") text))
     (true (contains-p "#<signalled VAULT-LOCKED>" text))
     ;; The pasted form runs to its end and returns the signalled object.
     (let ((value (eval `(st:with-context (vault) ,(printed-form text)))))
@@ -197,7 +197,9 @@
                   test.check.stateful.tests.queue::q))
         (printed-form text))
     (false (contains-p "=>" text))
-    (true (contains-p "COMMAND-SEQUENCE" (prin1-to-string sequence)))))
+    ;; The type is there in whatever case the Lisp prints it.
+    (true (search "COMMAND-SEQUENCE" (prin1-to-string sequence)
+                  :test #'char-equal))))
 
 ;;; A case that starts from a given state (D23)
 
@@ -246,8 +248,8 @@
   (let* ((*package* (find-package '#:test.check.stateful.tests))
          (result (quiet-check 'report-greeter-sequential :seed 1 :cases 20))
          (text (report-text (tc:result-failure result))))
-    (true (contains-p (format nil "(tc:is (and (string= result \"Hello ~
-World\") (char= #\\H (char result 0)))) was false: Name Was WRONG")
+    (true (contains-p (as-printed (format nil "(tc:is (and (string= result \"Hello ~
+World\") (char= #\\H (char result 0)))) was false: Name Was WRONG"))
                       text))
     (false (contains-p "hello world" text))
     (true (contains-p "; => \"Hello BOB\"" text))

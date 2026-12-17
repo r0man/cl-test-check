@@ -326,8 +326,11 @@ fails when two of them are 10 or more."
     (false (tc:failure-shrink-stopped-by failure))
     (true (< (tc:failure-shrink-attempts failure) 600)
           "~D attempts." (tc:failure-shrink-attempts failure))
-    (true (< (tc:failure-shrink-seconds failure) 5)
-          "~,2F s." (tc:failure-shrink-seconds failure))))
+    ;; ECL, which compiles through C, takes thirty times as long as SBCL
+    ;; here and would pass or fail with the load of the machine.
+    (p:skip-on ((not sbcl)) "The bound on the time was measured on SBCL."
+      (true (< (tc:failure-shrink-seconds failure) 5)
+            "~,2F s." (tc:failure-shrink-seconds failure)))))
 
 (define-test deleting-a-row-of-equal-elements-tests-one-candidate
   :parent performance-regressions
@@ -494,9 +497,15 @@ LAMBDA-LIST, is true, each within CEILING attempts."
              (if (consp expression)
                  (let ((left (value (second expression)))
                        (right (value (third expression))))
-                   (if (eq '+ (first expression))
-                       (+ left right)
-                       (truncate left right)))
+                   (cond ((eq '+ (first expression)) (+ left right))
+                         ;; Said here and not left to TRUNCATE: where the
+                         ;; hardware divides by zero without a trap, as on
+                         ;; ARM, ECL returns a quotient.
+                         ((zerop right)
+                          (error 'division-by-zero
+                                 :operation 'truncate
+                                 :operands (list left right)))
+                         (t (truncate left right))))
                  expression)))
     (handler-case (progn (value expression) nil)
       (division-by-zero () t))))

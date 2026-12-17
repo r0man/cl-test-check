@@ -58,6 +58,48 @@ REPL from writing there, turn the database off first:
 All output in this guide was produced with the database off unless the text
 says otherwise.
 
+### 1.1 Lisp implementations
+
+The library is developed on SBCL, and its three test suites also pass on
+ECL (24.5.10). The output in this guide is SBCL's. Everything that depends
+on the implementation is in `src/impl.lisp`, with a portable fallback for
+any other Lisp. On ECL these things differ:
+
+- **Symbols in reports.** A report shows forms in the package of the
+  property or the model. SBCL prints a symbol there with the package-local
+  nickname, `(tc:is (< x 10))`; ECL's printer writes the name of the
+  package, `(test.check:is (< x 10))`. Both read back as the same form, so
+  a printed case can be pasted on either.
+- **Mocking by replacing a function.** ECL compiles a call between two
+  functions of one file as a direct call, which a replaced global
+  definition does not reach. The `notinline` declaration of
+  [section 7.1](#71-the-system-under-test) is therefore required on ECL
+  and must stand before the first caller in the file. The library cannot
+  see the omission; a mock that is never reached shows as a missing call
+  with the hint that the mock "has never been called".
+- **`:interrupt t`** ([section 2.6](#26-errors-timeouts-and-rejected-cases))
+  works where ECL has threads, as on SBCL. ECL has no timers, so every
+  case starts a thread that watches the clock, which costs a few
+  milliseconds per case.
+- **Backtraces.** A failure that signals carries no backtrace: ECL has no
+  record of the calls of natively compiled code.
+- **`long-float`** is a format of its own on ECL. `(gen:of-type
+  'long-float)` yields long floats, with the values that `gen:double`
+  generates; the failure database writes and reads them as they are.
+- **`gen:let` and `for-all`** evaluate a generator form once, ahead of the
+  draws, when it mentions no earlier binding. SBCL finds out by walking
+  the code. Elsewhere the library expands every macro it can find by name
+  in the form, which may count a form as dependent that is not; that form
+  is then evaluated at every draw, which costs time and changes no result.
+- **The stepper.** `st:step-into` runs the command under `cl:step`, which
+  on ECL steps evaluated code only ([section 9.2](#92-stepping)).
+- **Speed and allocation.** The figures in this guide and the bounds the
+  suite asserts for time and allocation are SBCL's. ECL runs a trivial
+  property at some 50,000 cases per second, where SBCL runs more than a
+  million, and it compiles through C, so loading the library for the
+  first time takes a minute or two. The allocation tests do not run on
+  ECL, and the one bound on shrinking time is skipped there.
+
 ## 2. Writing properties
 
 ### 2.1 Properties and runs

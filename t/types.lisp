@@ -16,6 +16,7 @@
                   bit (mod 7) boolean null
                   (or null string) (member :red :green :blue) (eql 42)
                   single-float double-float float (double-float -1d0 1d0)
+                  short-float long-float (long-float -1l0 (1l0))
                   (single-float 0f0 (1f0)) (float 0 1)
                   rational ratio (rational 0 1) (rational 1/2) real (real -1 1)
                   number

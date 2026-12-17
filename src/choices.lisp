@@ -5,13 +5,14 @@
 ;;; Documenting accessors
 ;;;
 ;;; DEFSTRUCT and DEFCLASS give the accessors they define no documentation
-;;; string.  The exported ones get theirs here.
+;;; string.  The exported ones get theirs here, through
+;;; `impl:set-function-documentation`.
 
 (defmacro document-functions (&body names-and-strings)
   "Set the documentation strings of functions.  NAMES-AND-STRINGS
 alternates between the name of a function and its documentation."
-  `(setf ,@(loop for (name string) on names-and-strings by #'cddr
-                 append `((documentation ',name 'function) ,string))))
+  `(progn ,@(loop for (name string) on names-and-strings by #'cddr
+                  collect `(impl:set-function-documentation ',name ,string))))
 
 ;;; Choice vectors
 

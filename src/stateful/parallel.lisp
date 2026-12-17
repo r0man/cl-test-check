@@ -1289,6 +1289,10 @@ and runs nothing more of its branch.  The finished threads are joined."
        "no order of the commands of the branches explains their results"))
     execution))
 
+;; The suite replaces this function to pretend a machine with one
+;; processor.  A compiler that calls the functions of one file directly,
+;; as ECL does, must not do so here.
+(declaim (notinline workers-overlapped-p))
 (defun workers-overlapped-p (workers)
   "True unless WORKERS are several and ran one after another: no thread
 left the barrier before another had finished its branch.  Such a run was

@@ -40,7 +40,8 @@ portable fallback.")
            #:package-locked-p
            #:stepper-support
            #:debugger-disabled-p
-           #:backtrace-string))
+           #:backtrace-string
+           #:set-function-documentation))
 
 (defpackage #:test.check
   (:documentation

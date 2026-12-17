@@ -1,8 +1,25 @@
 # Run inside the Guix development shell:
 #   guix shell -D -f guix.scm -- make test
+#
+# On ECL, in the development shell of the ECL variant of the package:
+#   guix shell -D -f guix-ecl.scm -- make test LISP=ecl
 
 LISP ?= sbcl
 SBCL_FLAGS = --noinform --non-interactive --no-userinit
+ECL_FLAGS = --norc
+
+# The flags that make $(LISP) evaluate its --eval options without the
+# user's initialisation files and without a debugger, and the options that
+# end the image after them.  SBCL exits by itself; ECL would go on to read
+# from the terminal.  Both exit non-zero when a form signals an error.
+ifeq ($(findstring ecl,$(notdir $(LISP))),ecl)
+LISP_FLAGS = $(ECL_FLAGS)
+LISP_EXIT = --eval '(ext:quit 0)'
+else
+LISP_FLAGS = $(SBCL_FLAGS)
+LISP_EXIT =
+endif
+
 LOAD_ASD = --eval '(require :asdf)' \
            --eval '(asdf:load-asd (truename "test-check.asd"))'
 
@@ -10,7 +27,7 @@ LOAD_ASD = --eval '(require :asdf)' \
 # off, so that no suite writes a .test-check/ directory into the repository;
 # the tests of the database use temporary directories.
 define run-suite
-$(LISP) $(SBCL_FLAGS) $(LOAD_ASD) \
+$(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
   --eval '(asdf:load-system "$(1)")' \
   --eval '(setf test.check:*database-mode* :off)' \
   --eval '(let ((r (parachute:test (quote $(2)) :report (quote parachute:plain)))) (uiop:quit (if (eq :passed (parachute:status r)) 0 1)))'
@@ -31,21 +48,24 @@ test-parachute:
 
 # Compile everything from scratch and fail on warnings.
 compile:
-	$(LISP) $(SBCL_FLAGS) $(LOAD_ASD) \
+	$(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
 	  --eval '(setf asdf:*compile-file-failure-behaviour* :error)' \
-	  --eval '(asdf:load-system "test-check/tests" :force (quote ("test-check" "test-check/stateful" "test-check/parachute")))'
+	  --eval '(asdf:load-system "test-check/tests" :force (quote ("test-check" "test-check/stateful" "test-check/parachute")))' \
+	  $(LISP_EXIT)
 
 # Benchmarks of the engine; prints a table.  Not part of `make test`.
 bench:
-	$(LISP) $(SBCL_FLAGS) $(LOAD_ASD) \
+	$(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
 	  --eval '(asdf:load-system "test-check/bench")' \
-	  --eval '(test.check.bench:run)'
+	  --eval '(test.check.bench:run)' \
+	  $(LISP_EXIT)
 
 # The shrinking-challenge problems; rewrites doc/shrinking-challenge.md.
 shrinking-challenge:
-	$(LISP) $(SBCL_FLAGS) $(LOAD_ASD) \
+	$(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
 	  --eval '(asdf:load-system "test-check/bench")' \
-	  --eval '(test.check.bench:write-shrinking-challenge-report "doc/shrinking-challenge.md")'
+	  --eval '(test.check.bench:write-shrinking-challenge-report "doc/shrinking-challenge.md")' \
+	  $(LISP_EXIT)
 
 clean:
 	find . -name '*.fasl' -delete

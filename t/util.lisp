@@ -29,6 +29,38 @@ list in binding order."
   "True when the string NEEDLE occurs in TEXT."
   (and (search needle text) t))
 
+(defun as-printed (text)
+  "TEXT, an excerpt of a report that names symbols through the
+package-local nicknames of this suite, as this Lisp prints it.  A report
+shows forms in the package they were written in.  SBCL prints a symbol
+with the local nickname of its package there and ECL with the name of the
+package, so that `(tc:is ...)` reads `(test.check:is ...)`; either reads
+back as the same form."
+  (flet ((prefix (symbol)
+           ;; What stands before the name of SYMBOL, colon included.
+           (let* ((*package* (find-package '#:test.check.tests))
+                  (*print-case* :downcase)
+                  (printed (prin1-to-string symbol)))
+             (subseq printed 0 (1+ (position #\: printed :from-end t)))))
+         (replace-prefix (old new text)
+           ;; OLD where a symbol may start: not in the middle of a name.
+           (with-output-to-string (stream)
+             (loop with start = 0
+                   for position = (search old text :start2 start)
+                   while position
+                   do (write-string text stream :start start :end position)
+                      (write-string
+                       (if (or (zerop position)
+                               (find (char text (1- position)) " ('`,"))
+                           new
+                           old)
+                       stream)
+                      (setf start (+ position (length old)))
+                   finally (write-string text stream :start start)))))
+    (loop for (nickname symbol) in '(("tc:" tc:check) ("gen:" gen:generate))
+          do (setf text (replace-prefix nickname (prefix symbol) text)))
+    text))
+
 (defmacro with-temporary-database ((&optional (mode :read-write)) &body body)
   "Evaluate BODY with the failure database in a fresh directory, which
 is removed afterwards."

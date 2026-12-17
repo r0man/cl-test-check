@@ -609,9 +609,9 @@ longer fit the model:") output))
       (is eq :postcondition
           (st:trace-entry-verdict (st:execution-trace-failure trace)))
       ;; The answers are part of the step, and they are served.
-      (true (contains-p (format nil "Step 1 of 2: (st:with-answers ((charge ~
+      (true (contains-p (as-printed (format nil "Step 1 of 2: (st:with-answers ((charge ~
 (create-charge st:_ 1) (st:make-signalled :type (quote ~
-gateway-timeout))) (receipt (send-mail))) (checkout 1))")
+gateway-timeout))) (receipt (send-mail))) (checkout 1))"))
                         output))
       (true (contains-p "  => :DECLINED" output))
       (true (contains-p "  model: unchanged" output)))

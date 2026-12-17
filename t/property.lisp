@@ -168,8 +168,11 @@
     (p:is equal '(:signalled test-condition) (tc:failure-signature failure))
     (p:is equal '(21) (minimal-values result))
     (true (typep failure 'tc:signalled))
-    ;; The one replay of the minimal case captured the backtrace.
-    #+sbcl (true (stringp (tc:observation-backtrace observation)))
+    ;; The one replay of the minimal case captured the backtrace, where
+    ;; the Lisp gives one.
+    (if (test.check.impl:backtrace-string)
+        (true (stringp (tc:observation-backtrace observation)))
+        (false (tc:observation-backtrace observation)))
     (false (tc:observation-backtrace
             (tc:failure-original-observation failure)))))
 
@@ -200,13 +203,13 @@
                           x)
                         :cases 1)))))
 
-#+sbcl
+#+(or sbcl ecl)
 (defun recurse-forever (n)
   "Exhaust the control stack."
   (declare (optimize (debug 3) (speed 0)))
   (1+ (recurse-forever (1+ n))))
 
-#+sbcl
+#+(or sbcl ecl)
 (define-test control-stack-exhaustion-is-signalled
   :parent properties
   (let ((failure (tc:result-failure
@@ -515,7 +518,7 @@
                         (tc:is (null x)))
                       :timeout 0.01 :shrink-attempts 3))))
 
-#+(and sbcl sb-thread)
+#+(or (and sbcl sb-thread) (and ecl threads))
 (define-test interrupt-stops-a-running-case
   :parent properties
   (let* ((start (get-internal-real-time))
@@ -681,9 +684,18 @@ list it was given in place."
                (quiet-check (tc:for-all ((x (gen:return "ABC")))
                               (tc:is (string= x "ABd")))
                             :cases 1))))
-    (true (contains-p "(tc:is (string= x \"ABd\")) was false" text))))
+    (true (contains-p (as-printed "(tc:is (string= x \"ABd\")) was false")
+                      text))))
 
-#+(and sbcl sb-thread)
+#+(or (and sbcl sb-thread) (and ecl threads))
+(defun value-in-new-thread (function)
+  "The value FUNCTION, of no arguments, returns in a thread of its own.
+The core does not depend on a threads library, so neither does its suite."
+  #+sbcl (sb-thread:join-thread (sb-thread:make-thread function))
+  #+ecl (values (mp:process-join
+                 (mp:process-run-function "test-check test" function))))
+
+#+(or (and sbcl sb-thread) (and ecl threads))
 (define-test assertions-belong-to-the-thread-of-their-scope
   :parent properties
   ;; M6.  A false assertion in a thread the body started fails nothing,
@@ -693,14 +705,13 @@ list it was given in place."
            (quiet-check
             (tc:for-all ((x (gen:integer)))
               (:result nil)
-              (sb-thread:join-thread
-               (sb-thread:make-thread
-                (lambda ()
-                  (handler-bind ((warning
-                                   (lambda (warning)
-                                     (push (princ-to-string warning) warnings)
-                                     (muffle-warning warning))))
-                    (tc:is (and x nil)))))))
+              (value-in-new-thread
+               (lambda ()
+                 (handler-bind ((warning
+                                  (lambda (warning)
+                                    (push (princ-to-string warning) warnings)
+                                    (muffle-warning warning))))
+                   (tc:is (and x nil))))))
             :cases 3)))
     (true (tc:result-passed-p result))
     (p:is = 3 (length warnings))
@@ -711,15 +722,13 @@ list it was given in place."
           (quiet-check
            (tc:for-all ((x (gen:integer)))
              (let ((records
-                     (sb-thread:join-thread
-                      (sb-thread:make-thread
-                       (lambda ()
-                         (nth-value 1 (tc:with-assertion-scope
-                                        (tc:is (< x 7)))))))))
+                     (value-in-new-thread
+                      (lambda ()
+                        (nth-value 1 (tc:with-assertion-scope
+                                       (tc:is (< x 7))))))))
                (tc:record-assertion (null records)
                                     :form '(worker-verdict)
                                     :arguments records))))))
     (p:is equal '(7) (minimal-values result)))
   ;; Outside any run a false assertion in a fresh thread is silent.
-  (p:is eq nil (sb-thread:join-thread
-                (sb-thread:make-thread (lambda () (tc:is nil))))))
+  (p:is eq nil (value-in-new-thread (lambda () (tc:is nil)))))

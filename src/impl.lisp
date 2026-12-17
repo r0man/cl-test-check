@@ -96,7 +96,22 @@ designator, may not be replaced.  Where the implementation has no package
 locks, or none that can be asked about, this is true of the COMMON-LISP
 package and false of every other."
   #+sbcl (and (sb-ext:package-locked-p package) t)
-  #-sbcl (eq (find-package package) (find-package "COMMON-LISP")))
+  #+ecl (and (ext:package-locked-p package) t)
+  #-(or sbcl ecl) (eq (find-package package) (find-package "COMMON-LISP")))
+
+;;; Documentation
+
+(defun impl:set-function-documentation (name string)
+  "Make STRING the documentation of the function named NAME, as
+\(setf (documentation NAME 'function) STRING) does."
+  ;; ECL 24.5.10 hands the string to the function object that NAME names,
+  ;; which keeps none unless it is a generic function, so the standard
+  ;; form is lost on an ordinary function and on the accessors of a
+  ;; structure.  Its table of documentation by name holds what
+  ;; `documentation` then finds.
+  #+ecl (si::set-documentation name 'function string)
+  #-ecl (setf (documentation name 'function) string)
+  string)
 
 ;;; Stepping
 
@@ -171,7 +186,32 @@ timeout stays cooperative there."
     (sb-ext:schedule-timer timer seconds)
     (unwind-protect (funcall thunk)
       (sb-ext:unschedule-timer timer)))
-  #-(and sbcl sb-thread)
+  #+(and ecl threads)
+  ;; ECL has no timers.  A thread of its own waits for SECONDS and then
+  ;; interrupts this one.  When THUNK returns first the thread is told so
+  ;; and ends by itself: ECL does not survive the killing of threads at
+  ;; the rate of a run of short cases.
+  (let* ((thread mp:*current-process*)
+         (lock (mp:make-lock :name "test-check timeout"))
+         (ended (mp:make-condition-variable))
+         (done nil)
+         (deadline (+ (get-internal-real-time)
+                      (ceiling (* seconds internal-time-units-per-second)))))
+    (mp:process-run-function
+     "test-check timeout"
+     (lambda ()
+       (mp:with-lock (lock)
+         (loop for remaining = (- deadline (get-internal-real-time))
+               until (or done (not (plusp remaining)))
+               do (mp:condition-variable-timedwait
+                   ended lock (/ remaining internal-time-units-per-second))))
+       (unless done
+         (mp:interrupt-process thread interrupt))))
+    (unwind-protect (funcall thunk)
+      (setf done t)
+      (mp:with-lock (lock)
+        (mp:condition-variable-signal ended))))
+  #-(or (and sbcl sb-thread) (and ecl threads))
   (progn
     (check-type seconds real)
     (check-type interrupt function)
@@ -250,7 +290,28 @@ of the many there are, is not specified."
        (:positive-infinity sb-ext:double-float-positive-infinity)
        (:negative-infinity sb-ext:double-float-negative-infinity)
        (:nan (sb-kernel:make-double-float #x7FF80000 0)))))
-  #-sbcl
+  #+ecl
+  ;; ECL traps overflow, so arithmetic makes none of them; it names the
+  ;; infinities and has a function for a NaN.  Its LONG-FLOAT is a format
+  ;; of its own.
+  (ecase kind
+    (:positive-infinity
+     (ecase format
+       (single-float ext:single-float-positive-infinity)
+       (double-float ext:double-float-positive-infinity)
+       (short-float ext:short-float-positive-infinity)
+       (long-float ext:long-float-positive-infinity)))
+    (:negative-infinity
+     (ecase format
+       (single-float ext:single-float-negative-infinity)
+       (double-float ext:double-float-negative-infinity)
+       (short-float ext:short-float-negative-infinity)
+       (long-float ext:long-float-negative-infinity)))
+    (:nan
+     (check-type format (member single-float double-float short-float
+                                long-float))
+     (coerce (ext:nan) format)))
+  #-(or sbcl ecl)
   ;; Arithmetic that overflows yields the float where traps are off, and
   ;; an error, hence NIL, where they are on.
   (let* ((largest (ecase format
@@ -271,20 +332,62 @@ of the many there are, is not specified."
 
 ;;; Macros
 
+(defun expand-macros-by-name (form environment)
+  "FORM with the macro calls and symbol macros in it expanded in
+ENVIRONMENT, by a search that knows no special form: every symbol that is
+a symbol macro counts as one, and every list that starts with the name of
+a macro as a call of it, wherever it stands.  The result therefore holds
+every name that the code can expand to, and expansions of lists that are
+no forms besides.  Return it and true, or FORM and false when FORM is too
+large to search."
+  (let ((budget 20000))
+    (labels ((expand (form)
+               (when (minusp (decf budget))
+                 (return-from expand-macros-by-name (values form nil)))
+               (cond ((and (symbolp form) form (not (keywordp form)))
+                      (multiple-value-bind (expansion expanded)
+                          (ignore-errors (macroexpand-1 form environment))
+                        (if (and expanded (not (eq expansion form)))
+                            (expand expansion)
+                            form)))
+                     ((atom form) form)
+                     (t
+                      (multiple-value-bind (expansion expanded)
+                          (and (symbolp (car form))
+                               (ignore-errors
+                                (macro-function (car form) environment))
+                               (ignore-errors
+                                (macroexpand-1 form environment)))
+                        (if (and expanded (not (eq expansion form)))
+                            (expand expansion)
+                            (expand-list form))))))
+             (expand-list (list)
+               ;; A dotted list keeps its end.
+               (loop with result = '()
+                     for tail = list then (cdr tail)
+                     while (consp tail)
+                     do (push (expand (car tail)) result)
+                        (when (minusp (decf budget))
+                          (return-from expand-macros-by-name
+                            (values form nil)))
+                     finally (return (nreconc result (expand tail))))))
+      (values (expand form) t))))
+
 (defun expand-all-macros (form &optional environment)
   "FORM with every macro and symbol macro in it expanded in ENVIRONMENT,
-and true; or FORM as it is and false, where the implementation has no
-code walker or the walker cannot make sense of FORM.  The expansion is
-for looking at, not for compiling: warnings on the way are muffled."
-  #+sbcl
+and true; or FORM as it is and false, where the expansion fails.  The
+expansion is for looking at, not for compiling: warnings on the way are
+muffled.
+
+SBCL walks the code.  Elsewhere there is no walker that takes the
+environment of the compiler, and the expansion is that of
+`expand-macros-by-name`: it holds all that the walked code would, and may
+hold more."
   (handler-case
       (handler-bind ((warning #'muffle-warning))
-        (values (sb-walker:macroexpand-all form environment) t))
-    (error () (values form nil)))
-  #-sbcl
-  (progn
-    (check-type environment t)
-    (values form nil)))
+        #+sbcl (values (sb-walker:macroexpand-all form environment) t)
+        #-sbcl (expand-macros-by-name form environment))
+    (error () (values form nil))))
 
 ;;; Heap measurements, for the library's own performance tests
 
@@ -314,4 +417,15 @@ restricted; see `compiler-policy-restricted-p`."
 Return the expansion and true, or SPECIFIER and false."
   #+sbcl (sb-ext:typexpand-1 specifier)
   #+ccl (ccl::type-expand-1 specifier)
-  #-(or sbcl ccl) (values specifier nil))
+  #+ecl
+  ;; ECL keeps the expander of a DEFTYPE, a function of the arguments of
+  ;; the specifier, under the name of the type.  Several standard types
+  ;; are defined in this way there, FIXNUM and STRING among them.
+  (let* ((name (if (consp specifier) (car specifier) specifier))
+         (expander (and (symbolp name)
+                        (si:get-sysprop name 'si::deftype-definition))))
+    (if expander
+        (values (funcall expander (if (consp specifier) (cdr specifier) '()))
+                t)
+        (values specifier nil)))
+  #-(or sbcl ccl ecl) (values specifier nil))

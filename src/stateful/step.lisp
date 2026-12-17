@@ -121,9 +121,17 @@ context is cleaned up."
 ;;; Stepping into a command
 ;;; ------------------------------------------------------------------
 
+(defvar *stepped-thunk* nil
+  "The function that `step-under-cl-step` is calling under CL:STEP.")
+
 (defun step-under-cl-step (thunk)
   "Call THUNK under CL:STEP, the default of the `st:step-into` restart."
-  (cl:step (funcall thunk)))
+  ;; The form is given the function in a special variable: an
+  ;; implementation may evaluate the form of CL:STEP outside the lexical
+  ;; environment it stands in, as ECL does.  ECL's stepper (24.5.10) also
+  ;; fails on a FUNCALL without arguments, hence APPLY.
+  (let ((*stepped-thunk* thunk))
+    (cl:step (apply *stepped-thunk* '()))))
 
 (defun step-into-note ()
   "What CL:STEP does in this implementation, for the stepper's output."

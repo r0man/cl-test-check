@@ -299,11 +299,50 @@ command is drawn from; a choice is an (unsigned-byte 64).  Not a DEFCONSTANT: th
 a bignum where fixnums are narrow, and a bignum is not EQL to itself when
 the file is loaded again.")
 
+(defun simplest-rational (real)
+  "The rational of the smallest denominator that REAL, when it is a float
+with a fraction, is the nearest float to: 1/10 for 0.1d0.  Any other real
+as the rational it is.
+
+CL:RATIONALIZE may return this number, as SBCL's does, and may as well
+return the exact value of the float, as ECL's does.  Weights are to be the
+same integers in every Lisp, because a recorded choice means the command
+that the weights give it."
+  (if (not (floatp real))
+      (rational real)
+      (multiple-value-bind (significand exponent) (integer-decode-float real)
+        (let ((exact (* significand (expt 2 exponent))))
+          (if (or (integerp exact) (minusp real))
+              (rational real)
+              ;; The reals that REAL is the nearest float to lie within
+              ;; half a step to the next float on either side, and the
+              ;; float below the smallest significand is half as far.
+              (let* ((half (expt 2 (1- exponent)))
+                     (below (if (= significand
+                                   (ash 1 (1- (float-digits real))))
+                                (/ half 2)
+                                half)))
+                (labels ((simplest (low high)
+                           ;; The simplest rational between LOW and HIGH,
+                           ;; neither included, where 0 <= LOW < HIGH and
+                           ;; a HIGH of NIL is no bound: the first integer
+                           ;; above LOW if that is one, and else the whole
+                           ;; part of LOW and the inverse of the simplest
+                           ;; rational between the inverses of the rest.
+                           (let ((whole (floor low)))
+                             (if (or (null high) (< (1+ whole) high))
+                                 (1+ whole)
+                                 (+ whole
+                                    (/ (simplest (/ (- high whole))
+                                                 (and (< whole low)
+                                                      (/ (- low whole))))))))))
+                  (simplest (- exact below) (+ exact half)))))))))
+
 (defun integer-weights (weights)
   "The positive reals WEIGHTS as positive integers in the same
 proportions, or nearly so when exact proportions would need a total above
 `+max-total-weight+`, as weights like 0.1d0 beside 600 do."
-  (let* ((rationals (mapcar #'rationalize weights))
+  (let* ((rationals (mapcar #'simplest-rational weights))
          (scale (reduce #'lcm rationals :key #'denominator :initial-value 1))
          (integers (mapcar (lambda (weight) (* weight scale)) rationals))
          (total (reduce #'+ integers)))

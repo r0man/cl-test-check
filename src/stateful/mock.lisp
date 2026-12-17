@@ -1129,8 +1129,9 @@ through a mock object (ST:DEFMOCK)."
         ((mock-never-called-p function)
          (format nil "~%  The mock of ~S replaces the global definition ~
 and has never been called.  If the system does call ~:*~S here, the call ~
-was compiled inline or bypasses the function's name, and cannot be mocked ~
-this way; use a mock object (ST:DEFMOCK)."
+was compiled inline or bypasses the function's name.  Declaim the function ~
+NOTINLINE before its callers are compiled, or use a mock object ~
+(ST:DEFMOCK)."
                  function))
         (t nil)))
 

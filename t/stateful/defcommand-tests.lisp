@@ -311,7 +311,8 @@ PACKAGE signals, or NIL when it expands."
                     (let ((*package* (find-package '#:keyword)))
                       (prin1-to-string expansion))))
       ;; The answer is bound by name in :POST.
-      (true (search "ANSWER " (prin1-to-string expansion))))
+      (true (search "ANSWER " (let ((*print-pretty* nil))
+                                (prin1-to-string expansion)))))
     (true (contains-p "The callout TOTAL"
                       (definition-error-text
                        '(st:defcommand odd (tally) ()
@@ -384,11 +385,10 @@ an image would see a mixture of their files.  The first image of a run
 compiles the library into this directory; the later ones load from it."
   (or *fresh-image-cache*
       (let ((directory (fresh-temporary-directory "test-check-fasl")))
-        #+sbcl
-        (push (lambda ()
-                (uiop:delete-directory-tree directory :validate t
-                                                      :if-does-not-exist :ignore))
-              sb-ext:*exit-hooks*)
+        (call-at-exit
+         (lambda ()
+           (uiop:delete-directory-tree directory :validate t
+                                                 :if-does-not-exist :ignore)))
         (setf *fresh-image-cache* directory))))
 
 (defun run-fresh-image (&rest forms)
@@ -413,14 +413,11 @@ the cache of `fresh-image-cache`."
                           (repository-file
                            "t/stateful/fixtures/circular-buffer.lisp")))
                  "(setf test.check:*database-mode* :off)"))
-         (arguments
-           (append (list "--noinform" "--non-interactive" "--no-userinit"
-                         "--no-sysinit")
-                   (loop for form in (append prelude forms)
-                         collect "--eval"
-                         collect form))))
+         (command (or (fresh-image-command (append prelude forms))
+                      (error "This suite cannot start a fresh image of ~A."
+                             (lisp-implementation-type)))))
     (multiple-value-bind (output error-output code)
-        (uiop:run-program (cons (first sb-ext:*posix-argv*) arguments)
+        (uiop:run-program command
                           :output :string :error-output :string
                           :ignore-error-status t)
       (values (concatenate 'string output error-output) code))))

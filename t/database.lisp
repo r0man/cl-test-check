@@ -481,7 +481,9 @@ bug present, and a fresh database."
                         #c(1 2) #c(-1/2 3) #c(1.5 -2.5) #c(0d0 1d0)
                         #*0110 #* (list #*1 #(1) "1")
                         -0.0 -0d0 most-positive-double-float
-                        least-positive-single-float))
+                        least-positive-single-float
+                        ;; A format of its own in some Lisps.
+                        1.5l0 -0l0 most-positive-long-float))
       (true (round-trip form) "~S" form))
     (let ((result (quiet-check
                    (tc:for-all ((form (gen:recursive
@@ -524,7 +526,11 @@ bug present, and a fresh database."
   (true (tc::data-equal #*01 (copy-seq #*01)))
   ;; The infinities and the NaNs have names, because the standard has no
   ;; syntax for them and no `#.` is ever read.
-  (dolist (format '(single-float double-float))
+  ;; LONG-FLOAT is a format of its own in some Lisps, and else another
+  ;; name for DOUBLE-FLOAT.
+  (dolist (format (remove-duplicates
+                   (list 'single-float 'double-float
+                         (tc::float-format-name 1l0))))
     (dolist (kind '(:positive-infinity :negative-infinity :nan))
       (let ((float (tc::special-float format kind)))
         ;; A Lisp without the float cannot meet it either.

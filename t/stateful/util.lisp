@@ -17,6 +17,77 @@ database, unless ARGUMENTS say otherwise."
   "True when the string NEEDLE occurs in TEXT."
   (and (search needle text) t))
 
+(defun as-printed (text)
+  "TEXT, an excerpt of a report that names symbols through the
+package-local nicknames of this suite, as this Lisp prints it.  A report
+shows forms in the package they were written in.  SBCL prints a symbol
+with the local nickname of its package there and ECL with the name of the
+package, so that `(tc:is ...)` reads `(test.check:is ...)`; either reads
+back as the same form."
+  (flet ((prefix (symbol)
+           ;; What stands before the name of SYMBOL, colon included.
+           (let* ((*package* (find-package '#:test.check.stateful.tests))
+                  (*print-case* :downcase)
+                  (printed (prin1-to-string symbol)))
+             (subseq printed 0 (1+ (position #\: printed :from-end t)))))
+         (replace-prefix (old new text)
+           ;; OLD where a symbol may start: not in the middle of a name.
+           (with-output-to-string (stream)
+             (loop with start = 0
+                   for position = (search old text :start2 start)
+                   while position
+                   do (write-string text stream :start start :end position)
+                      (write-string
+                       (if (or (zerop position)
+                               (find (char text (1- position)) " ('`,"))
+                           new
+                           old)
+                       stream)
+                      (setf start (+ position (length old)))
+                   finally (write-string text stream :start start)))))
+    (loop for (nickname symbol) in '(("tc:" tc:check) ("st:" st:commands)
+                                       ("gen:" gen:generate))
+          do (setf text (replace-prefix nickname (prefix symbol) text)))
+    text))
+
+;;; What the suite asks of the Lisp implementation
+;;;
+;;; The suite, unlike the library, may say what it asks where it asks it;
+;;; these are the questions that more than one test has.
+
+(defun process-id ()
+  "The id of this process, or 0 where the implementation does not tell."
+  #+sbcl (sb-unix:unix-getpid)
+  #+ecl (ext:getpid)
+  #-(or sbcl ecl) 0)
+
+(defun call-at-exit (function)
+  "Call FUNCTION, a function of no arguments, when this image exits,
+where the implementation has a hook for that."
+  #+sbcl (push function sb-ext:*exit-hooks*)
+  #+ecl (push function si:*exit-hooks*)
+  #-(or sbcl ecl) function)
+
+(defun fresh-image-command (forms)
+  "The command, a list of a program and its arguments, that starts this
+Lisp implementation anew without the user's initialisation files,
+evaluates FORMS, each the text of one form, in order and exits; or NIL
+where the suite does not know how to start the implementation."
+  #+sbcl
+  (append (list (first sb-ext:*posix-argv*)
+                "--noinform" "--non-interactive" "--no-userinit" "--no-sysinit")
+          (loop for form in forms
+                collect "--eval"
+                collect form))
+  #+ecl
+  ;; ECL reads on after the last form, so the image is told to end.
+  (append (list (ext:argv 0) "--norc")
+          (loop for form in (append forms '("(ext:quit 0)"))
+                collect "--eval"
+                collect form))
+  #-(or sbcl ecl)
+  (progn forms nil))
+
 (defvar *temporary-name-state* (make-random-state t)
   "A random state seeded from the system, for temporary names.  The
 default random state is the same in every fresh image, so two suites that
@@ -36,7 +107,7 @@ in this one has it; a name that exists all the same is passed over."
              (merge-pathnames
               (format nil "~A-~D-~D-~36R/"
                       prefix
-                      #+sbcl (sb-unix:unix-getpid) #-sbcl 0
+                      (process-id)
                       (incf *temporary-name-counter*)
                       (random (expt 36 12) *temporary-name-state*))
               (uiop:temporary-directory)))))
