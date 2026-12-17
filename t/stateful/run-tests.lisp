@@ -588,3 +588,123 @@
     (true (every (lambda (entry step) (eq step (st:trace-entry-step entry)))
                  (st:execution-trace-entries trace)
                  (coerce (st:sequence-steps sequence) 'list)))))
+
+;;; Code under test that modifies its arguments
+
+(st:defmodel sorting () ())
+
+(st:defcommand smallest-first (sorting) ((xs (gen:list (gen:integer 0 100))))
+  ;; The bug shows for four numbers of which the first is above the last.
+  ;; And the function is destructive, as SORT may be.
+  (:run (let ((bug (and (>= (length xs) 4)
+                        (> (first xs) (car (last xs))))))
+          (sort xs #'<)
+          (if bug :bug :ok)))
+  (:post (tc:is (eq result :ok))))
+
+(tc:defproperty sorting-sequential ((cmds (st:commands 'sorting)))
+  (st:run-commands cmds))
+
+(define-test the-system-cannot-change-the-case
+  ;; EXECUTE gets copies of the argument data: a command that sorts its
+  ;; list in place changes neither the pinned case nor the trace.
+  (let* ((xs (list 9 3 7 1))
+         (sequence (sequence-of 'sorting (list 'smallest-first :xs xs)))
+         (step (svref (st:sequence-steps sequence) 0)))
+    (multiple-value-bind (passed trace) (st:run-commands sequence)
+      (false passed)
+      (is equal '(9 3 7 1) xs)
+      (is eq xs (st:command-argument (st:step-command step) :xs))
+      (is equal '(9 3 7 1)
+          (st:command-argument
+           (st:trace-entry-command (st:execution-trace-failure trace))
+           :xs)))
+    ;; The case fails every time it runs, not only the first time.
+    (false (st:run-commands sequence)))
+  ;; So the failure shrinks, to the smallest such list, and is not flaky.
+  (let* ((result (quiet-check 'sorting-sequential :seed 1 :cases 300))
+         (failure (tc:result-failure result)))
+    (of-type tc:falsified failure)
+    (true (tc:failure-deterministic-p failure))
+    (is equal '((smallest-first (1 0 0 0))) (calls (minimal-sequence result)))
+    (true (contains-p "(smallest-first (quote (1 0 0 0)))"
+                      (string-downcase (report-text failure))))))
+
+(define-test fresh-data-copies-the-case-and-shares-the-results
+  (let* ((result (list :a :handle))
+         (text (make-array 3 :element-type 'character :initial-contents "abc"))
+         (inner (list 1 2))
+         (table (make-hash-table :test 'equal))
+         (value (list inner text (vector (v 1) inner) (v 1)
+                      (st:call 'first (v 1)) table #*101 'symbol 4.5))
+         (environment (env 1 result)))
+    (setf (gethash "key" table) inner)
+    (let ((copy (st::fresh-data value environment)))
+      (true (equalp (list inner text (vector result inner) result :a
+                          table #*101 'symbol 4.5)
+                    copy))
+      ;; What the case holds is new all the way down ...
+      (isnt eq value copy)
+      (isnt eq inner (first copy))
+      (isnt eq text (second copy))
+      (isnt eq inner (aref (third copy) 1))
+      (isnt eq table (sixth copy))
+      (isnt eq inner (gethash "key" (sixth copy)))
+      (isnt eq (seventh value) (seventh copy))
+      ;; ... and a result is the object the system returned.
+      (is eq result (aref (third copy) 0))
+      (is eq result (fourth copy)))
+    ;; Nothing was changed in place.
+    (is eq inner (first value))
+    (true (st:var-p (fourth value))))
+  ;; A dotted list, a long list, an adjustable vector with a fill pointer.
+  (is equal '(1 2 . 3) (st::fresh-data '(1 2 . 3) (env)))
+  (let ((long (make-list 200000 :initial-element 0)))
+    (is eql 200000 (length (st::fresh-data long (env)))))
+  (let* ((vector (make-array 4 :adjustable t :fill-pointer 2
+                               :initial-contents (list "a" "b" "c" "d")))
+         (copy (st::fresh-data vector (env))))
+    (is eql 2 (length copy))
+    (true (adjustable-array-p copy))
+    (isnt eq (aref vector 0) (aref copy 0))
+    (is equal "a" (aref copy 0))))
+
+(st:defmodel pairs ()
+  ((made :initform '())))
+
+(defvar *pairs-seen* '())
+
+(st:defcommand build-pair (pairs) ()
+  (:run (list 1 2))
+  (:next :made (cons result made)))
+
+(st:defcommand show-pair (pairs) ((pair (st:one-of-known made)))
+  (:weight (if made 1 0))
+  (:run (push pair *pairs-seen*) :shown))
+
+(define-test a-result-reaches-a-later-command-as-the-object-it-is
+  ;; Only the data of the case is copied.  A list the system returned is
+  ;; passed back to it as that list: it may know its objects by identity.
+  (let ((*pairs-seen* '()))
+    (multiple-value-bind (passed trace)
+        (st:run-commands (st::make-command-sequence
+                          (st::make-commands-spec 'pairs) 10
+                          (list (make-test-step 1 'build-pair)
+                                (make-test-step 2 'show-pair :pair (v 1)))
+                          :validated t))
+      (true passed)
+      (is eq (first (entry-results trace)) (first *pairs-seen*)))))
+
+(define-test a-replaced-command-gets-copies-too
+  ;; The command a step hook puts in place of the step's own: the arguments
+  ;; it supplies are copied, and those it took over are the step's.
+  (let* ((replacement-xs (list 4 3 2 1))
+         (sequence (sequence-of 'sorting (list 'smallest-first
+                                               :xs (list 2 1)))))
+    (st:execute-sequence
+     sequence
+     :step-hook (lambda (phase execution step command &optional entry)
+                  (declare (ignore execution step entry))
+                  (when (eq phase :before)
+                    (st:copy-command command :xs replacement-xs))))
+    (is equal '(4 3 2 1) replacement-xs)))

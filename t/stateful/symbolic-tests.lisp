@@ -39,6 +39,80 @@
   (true (signals-specification-error
          :invalid-call (lambda () (st:call nil)))))
 
+;;; Identity
+
+(define-test variables-are-interned
+  ;; A model may look a variable up with MEMBER or in an EQL table.
+  (is eq (v 3) (v 3))
+  (isnt eq (v 3) (v 4))
+  (is eq (v 3) (st:load-data-form (st:data-form (v 3))))
+  (true (member (v 3) (list (v 1) (v 3))))
+  (is equal (list (v 1)) (remove (v 3) (list (v 1) (v 3))))
+  (is eq (v 123456789) (v 123456789))
+  (fail (st:make-var -1) type-error)
+  ;; From several threads, too.
+  (let* ((id 987654)
+         (threads (loop repeat 4
+                        collect (bt:make-thread
+                                 (lambda ()
+                                   (loop repeat 200
+                                         collect (st:make-var id))))))
+         (vars (mapcan #'bt:join-thread threads)))
+    (true (every (lambda (var) (eq var (first vars))) vars))))
+
+(define-test symbolic-calls-are-interned
+  (let ((call (st:call 'car (v 1))))
+    (is eq call (st:call 'car (v 1)))
+    (isnt eq call (st:call 'cdr (v 1)))
+    (isnt eq call (st:call 'car (v 2)))
+    (isnt eq call (st:call 'car (v 1) (v 1)))
+    ;; Nested calls, and literal arguments that are EQUAL.
+    (is eq (st:call 'f call 1 "text" '(a (b)) #\c)
+        (st:call 'f (st:call 'car (v 1)) 1 (copy-seq "text")
+                 (list 'a (list 'b)) #\c))
+    (isnt eq (st:call 'f (v 1) "text") (st:call 'f (v 1) "TEXT"))
+    (isnt eq (st:call 'f (v 1) 1) (st:call 'f (v 1) 1.0))
+    ;; A call that was saved and loaded is the call it was.
+    (is eq call (st:load-data-form (st:data-form call)))
+    (let ((nested (st:call 'f call (list 1 (v 2)))))
+      (is eq nested (st:load-data-form (st:data-form nested))))
+    ;; So a model can keep calls in a list and find them again.
+    (let ((ids (list (st:call 'car (v 1)) (st:call 'car (v 2)))))
+      (true (member (st:call 'car (v 2)) ids))
+      (is equal (list call) (remove (st:call 'car (v 2)) ids)))
+    ;; The argument list a call was made from is not the one it keeps.
+    (let* ((arguments (list (v 1) 2))
+           (made (apply #'st:call 'g arguments)))
+      (setf (second arguments) 3)
+      (is equal (list (v 1) 2) (st:symbolic-call-arguments made))
+      (is eq made (st:call 'g (v 1) 2)))
+    ;; A call with a vector or another object among its arguments is a
+    ;; new object every time; such calls are equal as states all the same.
+    (let ((table (make-hash-table)))
+      (isnt eq (st:call 'f (v 1) (vector 1)) (st:call 'f (v 1) (vector 1)))
+      (isnt eq (st:call 'f (v 1) table) (st:call 'f (v 1) table))
+      (true (st:state-equal (st:call 'f (v 1) (vector 1))
+                            (st:call 'f (v 1) (vector 1)))))))
+
+(define-test calls-on-real-values-are-not-kept
+  ;; At execution ST:NEXT-STATE makes its calls on real results.  Those
+  ;; need no identity, and the table of calls must not keep them, or it
+  ;; would keep every result of the system under test alive.
+  (let ((before (hash-table-count st::*interned-calls*))
+        (result (make-instance 'counter)))
+    (dotimes (i 100)
+      (st:call 'f result)
+      (st:call 'f i)
+      (st:call 'f (list i "a real result"))
+      (st:call 'f))
+    (is eql before (hash-table-count st::*interned-calls*))
+    (isnt eq (st:call 'f 1) (st:call 'f 1))
+    (true (st:state-equal (st:call 'f 1) (st:call 'f 1)))
+    ;; A call on a variable is kept once.
+    (dotimes (i 100)
+      (st:call 'calls-on-real-values-are-not-kept (v 1)))
+    (is eql (1+ before) (hash-table-count st::*interned-calls*))))
+
 ;;; Environments
 
 (define-test environments
@@ -413,22 +487,35 @@ syntax, reading it back and loading it."
   (let ((name (make-symbol "NAMELESS")))
     (eval `(defclass ,name (st:command) ()))
     (fail (st:command-data-form (make-instance name)) 'st:unwritable-value))
-  ;; Floats that have no readable syntax.
-  #+sbcl
-  (let* ((infinity sb-ext:double-float-positive-infinity)
-         (nan (sb-int:with-float-traps-masked (:invalid)
-                (- infinity infinity))))
-    (dolist (value (list infinity
-                         sb-ext:single-float-negative-infinity
-                         nan
-                         (list 1 infinity)
-                         (vector nan)
-                         (st:call 'f infinity)
-                         (complex 0d0 infinity)))
-      (fail (st:data-form value) 'st:unwritable-value)))
   (is eql 1.5 (st:data-form 1.5))
   (is eql most-positive-double-float
       (st:data-form most-positive-double-float)))
+
+(define-test data-forms-accept-the-atoms-the-core-can-save
+  ;; Which atoms can be saved is for the core to say: the data form of an
+  ;; atom is the atom itself exactly when the core's predicate accepts it,
+  ;; alone and inside a list, a vector and a symbolic call.
+  (let ((values (list 1 -7/3 1.5 2d0 #c(1 2) #c(0.5d0 -1d0) #\a "text" #*1011
+                      'car :key nil
+                      (make-symbol "UNINTERNED")
+                      (make-hash-table) #'car (make-instance 'counter))))
+    #+sbcl
+    (let* ((infinity sb-ext:double-float-positive-infinity)
+           (nan (sb-int:with-float-traps-masked (:invalid)
+                  (- infinity infinity))))
+      (setf values (list* infinity sb-ext:single-float-negative-infinity nan
+                          (complex 0d0 infinity) values)))
+    (dolist (value values)
+      (flet ((accepted (value)
+               (handler-case (progn (st:data-form value) t)
+                 (st:unwritable-value () nil))))
+        (let ((plain (and (test.check::plain-data-p value) t)))
+          (is eq plain (accepted value))
+          (is eq plain (accepted (list 1 value)))
+          (is eq plain (accepted (vector value)))
+          (is eq plain (accepted (st:call 'f value)))
+          (when plain
+            (is eq value (st:data-form value))))))))
 
 (define-test malformed-data-forms
   (dolist (form '((:var) (:var -1) (:var a) (:var 1 2) (:call) (:call 1)

@@ -139,7 +139,8 @@ context is cleaned up."
 STOP-AT is the position of the first step to stop before, or NIL to run
 without stopping.  OVERRIDES maps the position of a step to :SKIP or to the
 arguments it was given, so that a restart from the start replays them.
-BEFORE is the model state before the step at hand."
+BEFORE is the model state before the step at hand.  HEADER says which
+step's header was written last: a cons of the execution and the step."
   (stream nil)
   (interactive nil)
   (stop-at nil)
@@ -151,6 +152,7 @@ BEFORE is the model state before the step at hand."
   (name-table nil)
   (name-table-of nil)
   (before nil)
+  (header nil)
   (restarts 0 :type (integer 0)))
 
 (defun stepper-result-names (stepper sequence)
@@ -195,7 +197,10 @@ BEFORE is the model state before the step at hand."
     (format stream "~&~%Step ~D of ~D: ~A~%"
             (1+ index) (sequence-length sequence)
             (stepper-form-text stepper sequence step))
-    (when (variables-of (step-command step))
+    ;; A command that could not be resolved is the step's own, and the
+    ;; line above has shown it.
+    (when (and (variables-of (step-command step))
+               (not (eq command (step-command step))))
       (format stream "~&  call:  ~A~%"
               (one-line (cons (command-function-name command)
                               (loop for (nil value)
@@ -421,27 +426,39 @@ stream and stops where STEPPER says."
   (lambda (phase execution step command &optional entry)
     (let ((index (position step (sequence-steps
                                  (execution-sequence execution)))))
-      (ecase phase
-        (:before
-         (setf (stepper-before stepper) (execution-state execution))
-         (write-step-header stepper execution step command index)
-         (let ((override (gethash index (stepper-overrides stepper)))
-               (stop-at (stepper-stop-at stepper)))
-           (cond ((and stop-at (>= index stop-at))
-                  (stop-before stepper execution step command index))
-                 ((eq override :skip)
-                  (format (stepper-stream stepper) "~&  skipped~%")
-                  :skip)
-                 (override
-                  (apply #'copy-command command override))
-                 (t nil))))
-        (:after
-         (write-step-outcome stepper execution entry)
-         (when (and (stepper-stop-on-failure stepper)
-                    (eq entry (execution-trace-failure
-                               (execution-trace execution))))
-           (stop-after-failure stepper execution step command index entry))
-         nil)))))
+      (flet ((write-header ()
+               (setf (stepper-before stepper) (execution-state execution)
+                     (stepper-header stepper) (cons execution step))
+               (write-step-header stepper execution step command index)))
+        (ecase phase
+          (:before
+           (write-header)
+           (let ((override (gethash index (stepper-overrides stepper)))
+                 (stop-at (stepper-stop-at stepper)))
+             (cond ((and stop-at (>= index stop-at))
+                    (stop-before stepper execution step command index))
+                   ((eq override :skip)
+                    (format (stepper-stream stepper) "~&  skipped~%")
+                    :skip)
+                   (override
+                    (apply #'copy-command command override))
+                   (t nil))))
+          (:after
+           ;; A step that failed before its command could be resolved, as a
+           ;; step does that uses the result of a skipped one, was never
+           ;; announced: its outcome must not go under the header of the
+           ;; step before it.
+           (let ((header (stepper-header stepper)))
+             (unless (and header
+                          (eq execution (car header))
+                          (eq step (cdr header)))
+               (write-header)))
+           (write-step-outcome stepper execution entry)
+           (when (and (stepper-stop-on-failure stepper)
+                      (eq entry (execution-trace-failure
+                                 (execution-trace execution))))
+             (stop-after-failure stepper execution step command index entry))
+           nil))))))
 
 (defun make-trace-hook (&optional (stream *standard-output*))
   "A function for `st:*step-hook*` that writes every step of an execution

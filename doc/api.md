@@ -1777,12 +1777,17 @@ A string that says why the command could not be built.
 The result of step ID, not yet known: Quviq's `{var, N}`.
 
 Variables are numbered uniquely across a case, parallel branches included. Two
-variables with the same number denote the same result, although they need not
-be EQ.
+variables with the same number denote the same result and are the same object:
+ST:MAKE-VAR interns them, so a variable that a model stored in its state is EQ
+to the one a later command carries as an argument, during generation, in every
+validation of the shrinker and after a case was loaded from the failure
+database.  A model may therefore look a variable up with MEMBER, REMOVE, ASSOC
+or in an EQL hash table.
 
 **`(st:make-var id)`** — function
 
-Return the variable numbered ID, a non-negative integer.
+Return the variable numbered ID, a non-negative integer.  It is the same object
+every time: two variables are EQ exactly when their numbers are equal.
 
 **`(st:var-p object)`** — function
 
@@ -1797,7 +1802,8 @@ The number of the variable VAR: that of the step whose result it stands for.
 A call to make once its arguments are known: Quviq's `{call, M, F, Args}`.
 
 FUNCTION is a symbol, never a function object, so that a case can be printed
-and read back.  Made with ST:CALL.
+and read back.  Made with ST:CALL, which interns: see there for when two
+symbolic calls are the same object.
 
 **`(st:symbolic-call-p object)`** — function
 
@@ -1815,6 +1821,11 @@ themselves.
 **`(st:call function &rest arguments)`** — function
 
 Return the symbolic call of FUNCTION, a symbol, on ARGUMENTS.
+
+A symbolic call on a variable has an identity, as the variable has: the same
+function on the same arguments gives the same object, so a model may look one
+up with MEMBER or in an EQL hash table.  See the docstring and section 5.4 of
+the guide for the precise rule.
 
 **`(st:symbolic-p object)`** — function
 
@@ -2195,7 +2206,9 @@ normal runs.  The stepper and tracing share it.
 It is called as (hook :before execution step command) before a command runs,
 with the arguments already resolved, and as (hook :after execution step
 command entry) after the step's checks, with its trace entry. EXECUTION is the
-`st:execution` in progress.  What the :BEFORE call returns decides how the
+`st:execution` in progress.  A step that fails before its command exists,
+because an argument cannot be resolved, gets the :AFTER call alone, with the
+command as the case stores it.  What the :BEFORE call returns decides how the
 step goes on: NIL runs it; :SKIP drops it, and its variable stays unbound; a
 command runs in its place, which is how a stepper supplies other arguments,
 with the callouts computed again for it; a function runs the step's own
@@ -3129,9 +3142,8 @@ How a case is written to the failure database and read back.
 ```
 
 Return the data form of VALUE: a form built from numbers, characters, strings,
-interned symbols, lists and vectors only, which prints readably under standard
-syntax and from which ST:LOAD-DATA-FORM rebuilds VALUE without evaluating
-anything.
+interned symbols, lists and vectors only, which the failure database can write
+and from which ST:LOAD-DATA-FORM rebuilds VALUE without evaluating anything.
 
 ```text
 a variable                    (:var n)
@@ -3144,9 +3156,9 @@ anything else that is allowed itself
 ```
 
 A literal list is quoted so that it cannot be mistaken for one of the tagged
-forms.  Signals ST:UNWRITABLE-VALUE for any other object, for a symbol without
-a home package and for a float that is an infinity or not a number; a case
-that holds one is not saved.
+forms.  An atom is allowed when the failure database of the core can save it,
+which the core decides; a symbol without a home package cannot be.  Signals
+ST:UNWRITABLE-VALUE for any other object; a case that holds one is not saved.
 
 **`(st:load-data-form form)`** — function
 

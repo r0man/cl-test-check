@@ -1274,6 +1274,15 @@ are shared between the copies, so treat them as immutable: build a new
 list, do not `push` onto or `setf` into the old one, and do not keep a
 hash table in a slot and mutate it.
 
+`st:execute`, the `:run` clause, gets copies of the argument data: every
+list, string, vector and hash table among the arguments is fresh for that
+call. Code under test that modifies an argument, by sorting a list in place
+for instance, changes neither the case, which is replayed, shrunk, reported
+and saved, nor what the model sees. Results of earlier steps are not
+copied: a command that is given a result gets the object the system
+returned. Two commands generated with the same list therefore receive
+lists that are `equal` and not `eq`.
+
 ### 5.2 Generation comes before execution
 
 A case is generated completely, then run. The library therefore works with
@@ -1502,6 +1511,30 @@ Points to note:
 - A function named in `st:call` is named by symbol, must depend on its
   arguments only and have no side effect. Each distinct call is made once
   per execution and its value reused.
+- Symbolic values have identity. A variable is the same object wherever it
+  occurs, and so is a symbolic call: `(st:call 'token-id result)` is `eq`
+  to itself in the state, in the argument that `st:one-of-known` drew from
+  the state, in every validation the shrinker runs, and in a case loaded
+  from the failure database. A model may therefore find a symbolic value
+  with `member`, `remove`, `position`, `assoc` or in an `eql` hash table.
+  A precondition "the id is still known" is written the obvious way:
+
+  ```lisp
+  (st:defcommand lookup (registry) ((id (st:one-of-known ids)))
+    (:weight (if ids 2 0))
+    (:pre (member id ids))
+    ...)
+  ```
+
+  The identity of a symbolic call follows its arguments. A call is the
+  same object every time when its arguments mention a variable or another
+  symbolic call and hold, besides those, only numbers, characters, symbols,
+  strings and lists of these. Any other call is a new object every time:
+  one with a vector, a hash table or an instance among its arguments, or
+  one on real values only. Compare those with `st:state-equal`, which always
+  compares symbolic values by structure. At execution the same functions
+  see real values, and `member` compares real ids with `eql`; give it a
+  `:test` when the real values are strings or lists.
 - The minimal case needs four `create` commands because the bug needs the
   fourth id; three of the results are unused, hence the `ignorable`
   declaration that keeps the pasted form free of warnings.

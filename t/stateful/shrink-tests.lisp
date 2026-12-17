@@ -363,3 +363,61 @@ changes.  Return the loop."
                     :validated t)))
     (is equal '(nil nil nil nil)
         (multiple-value-list (st::replay-step sequence 0 (tc:choices 0))))))
+
+;;; The cost of the model during shrinking
+
+(defvar *ticks* 0
+  "Counts the calls of the ticker model's next-state function.")
+
+(st:defmodel ticker ()
+  ((n :initform 0)))
+
+(st:defcommand tick (ticker) ((x (gen:integer 0 1000)))
+  (:run x)
+  (:next :n (progn (incf *ticks*) (1+ n))))
+
+(defun ticker-sequence (length)
+  (apply #'sequence-from-buffers 'ticker
+         (loop repeat length collect (list 'tick 5))))
+
+(define-test the-state-before-a-step-is-computed-once
+  (let* ((sequence (ticker-sequence 50))
+         (*ticks* 0))
+    (dotimes (index 51)
+      (is eql index (slot-value (st::state-before sequence index) 'n)))
+    (dotimes (index 51)
+      (st::state-before sequence (- 50 index)))
+    (is eql 50 *ticks*)
+    ;; A case derived from it starts from what both have in common.
+    (let* ((steps (st:sequence-steps sequence))
+           (derived (st::inherit-states
+                     (st::sequence-with-steps
+                      sequence
+                      (concatenate 'simple-vector
+                                   (subseq steps 0 40) (subseq steps 41)))
+                     sequence)))
+      (setf *ticks* 0)
+      (is eql 40 (slot-value (st::state-before derived 40) 'n))
+      (is eql 0 *ticks*)
+      (is eql 49 (slot-value (st::state-before derived 49) 'n))
+      (is eql 9 *ticks*))))
+
+(define-test resynchronisation-does-not-recompute-the-state-for-every-step
+  ;; Every one of the 60 steps is needed, so the shrinker lowers each
+  ;; argument and sweeps the later steps after each.  A sweep carries the
+  ;; state forward: with it the model is called about as often as without,
+  ;; where it used to be called once for each step ahead of every step.
+  (flet ((ticks (resynchronise)
+           (let* ((st:*resynchronise* resynchronise)
+                  (sequence (ticker-sequence 60))
+                  (*ticks* 0)
+                  (loop (shrink-fully sequence
+                                      (lambda (candidate)
+                                        (= 60 (st:sequence-length
+                                               candidate))))))
+             (is equal (make-list 60 :initial-element '(tick 0))
+                 (calls (fake-loop-current loop)))
+             *ticks*)))
+    (let ((with (ticks t))
+          (without (ticks nil)))
+      (true (<= with (* 2 without))))))

@@ -185,7 +185,10 @@ NIL, as in normal runs.  The stepper and tracing share it (5.9).
 It is called as (hook :before execution step command) before a command
 runs, with the arguments already resolved, and as (hook :after execution
 step command entry) after the step's checks, with its trace entry.
-EXECUTION is the `st:execution` in progress.  What the :BEFORE call
+EXECUTION is the `st:execution` in progress.  A step that fails before
+its command exists, because an argument cannot be resolved, gets the
+:AFTER call alone, with the command as the case stores it.  What the
+:BEFORE call
 returns decides how the step goes on: NIL runs it; :SKIP drops it, and
 its variable stays unbound; a command runs in its place, which is how a
 stepper supplies other arguments, with the callouts computed again for
@@ -267,6 +270,81 @@ both must lead to the same state (D16).  Predict the outcome from the ~
 state and the arguments; store the result, or wrap it in ST:CALL.  ~
 :CHECK-MODEL NIL turns this comparison off."))))))
 
+(defun fresh-data (value environment)
+  "A copy of VALUE for the system under test: every cons, string, vector,
+array and hash table in it is new, every variable is replaced by its result
+in ENVIRONMENT and every symbolic call is made.
+
+Only what the case itself holds is copied.  A result that a variable or a
+symbolic call stands for is passed on as the object it is, lists included,
+because the system may know its own objects by identity; so is any other
+object, which goes through `st:resolve`.  The keys of a hash table are
+resolved and not copied.  Circular structure is not supported, as in
+`st:resolve`."
+  (typecase value
+    ((or number character symbol) value)
+    (cons
+     ;; Along the spine, so that a long list needs no deep stack.
+     (let* ((head (list (fresh-data (car value) environment)))
+            (last head))
+       (loop for tail = (cdr value) then (cdr tail)
+             while (consp tail)
+             do (setf last (setf (cdr last)
+                                 (list (fresh-data (car tail) environment))))
+             finally (when tail
+                       (setf (cdr last) (fresh-data tail environment))))
+       head))
+    (simple-string (copy-seq value))
+    (simple-vector
+     (let ((copy (make-array (length value))))
+       (dotimes (index (length value) copy)
+         (setf (svref copy index)
+               (fresh-data (svref value index) environment)))))
+    (array
+     (let ((copy (alexandria:copy-array value)))
+       (when (eq t (array-element-type copy))
+         (dotimes (index (array-total-size copy))
+           (setf (row-major-aref copy index)
+                 (fresh-data (row-major-aref copy index) environment))))
+       copy))
+    (hash-table
+     (let ((copy (make-hash-table :test (hash-table-test value)
+                                  :size (max 1 (hash-table-count value)))))
+       (maphash (lambda (key item)
+                  (setf (gethash (resolve key environment) copy)
+                        (fresh-data item environment)))
+                value)
+       copy))
+    (t (resolve value environment))))
+
+(defun command-for-execution (symbolic resolved environment
+                              &optional (command resolved))
+  "The command that `st:execute` receives for a step: a copy of COMMAND
+whose arguments are fresh copies, see `fresh-data`, so that code under
+test that modifies an argument, by sorting a list in place for instance,
+changes neither the stored case nor what the model and the report see.
+
+SYMBOLIC is the command of the step as the case stores it and RESOLVED the
+same command resolved against ENVIRONMENT, which is what the model
+functions get.  COMMAND is RESOLVED, or the command a step hook put in its
+place: an argument it took over from RESOLVED is copied from SYMBOLIC, so
+that results stay the objects they are, and an argument of its own is
+copied as it is."
+  (let* ((class (class-of command))
+         (copy (allocate-instance class))
+         (same-class (and (eq class (class-of symbolic))
+                          (eq class (class-of resolved)))))
+    (dolist (name (instance-slot-names class) copy)
+      (when (slot-boundp command name)
+        (let ((value (slot-value command name)))
+          (setf (slot-value copy name)
+                (if (and same-class
+                         (slot-boundp resolved name)
+                         (slot-boundp symbolic name)
+                         (eq value (slot-value resolved name)))
+                    (fresh-data (slot-value symbolic name) environment)
+                    (fresh-data value environment))))))))
+
 (defun model-package (sequence)
   "The home package of the name of SEQUENCE's model.  What an execution
 prints for a later report it prints relative to this package, which is
@@ -327,18 +405,20 @@ specification error."
                         :command command :state state)))
           ;; 1. Resolve the arguments.
           ;; A function named in ST:CALL belongs to the model: when it
-          ;; signals, the step fails as a specification error.  EXECUTE
+          ;; signals, the step fails as a specification error.  The trace
           ;; gets a command of its own even when nothing was symbolic.
-          (let ((command
-                  (let ((resolved (call-with-specification-errors
-                                   (lambda ()
-                                     (resolve (step-command step) environment))
-                                   :phase :dynamic :operation 'resolve
-                                   :command (step-command step)
-                                   :state state)))
-                    (if (eq resolved (step-command step))
-                        (copy-command resolved)
-                        resolved))))
+          (let* ((resolved
+                   (let ((resolved (call-with-specification-errors
+                                    (lambda ()
+                                      (resolve (step-command step)
+                                               environment))
+                                    :phase :dynamic :operation 'resolve
+                                    :command (step-command step)
+                                    :state state)))
+                     (if (eq resolved (step-command step))
+                         (copy-command resolved)
+                         resolved)))
+                 (command resolved))
             (setf (trace-entry-command entry) command)
             (let ((decision (and hook
                                  (funcall hook :before execution step
@@ -372,8 +452,13 @@ at execution."
                :hint (format nil "ST:PRECONDITION must give the same ~
 answer on the symbolic and on the dynamic state; it cannot depend on a ~
 result or on the real system.")))
-            ;; 3. Execute, and measure.
+            ;; 3. Execute, and measure.  The system gets copies of the
+            ;; arguments: what it does to them must not reach the case,
+            ;; which is replayed and reported, nor the model.
             (let* ((context (execution-context execution))
+                   (executed (command-for-execution
+                              (step-command step) resolved environment
+                              command))
                    (start (get-internal-real-time))
                    (mock-failure nil)
                    (result (multiple-value-bind (result failure)
@@ -386,9 +471,9 @@ result or on the real system.")))
                                          (funcall
                                           wrapper
                                           (lambda ()
-                                            (execute command context))))
+                                            (execute executed context))))
                                        (lambda ()
-                                         (execute command context))))))
+                                         (execute executed context))))))
                              (setf mock-failure failure)
                              result))
                    (seconds (/ (- (get-internal-real-time) start)

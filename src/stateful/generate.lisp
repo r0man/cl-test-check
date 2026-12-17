@@ -111,6 +111,9 @@ could be generated, not because it chose to stop.")
    (validated :initarg :validated :initform nil :accessor sequence-validated
               :documentation "The spec the steps were last validated
 against, a cache.")
+   (states :initform nil :accessor sequence-states
+           :documentation "The symbolic states before the first steps, as
+far as the shrinker has asked for them: a cache, see `state-before`.")
    (fault :initarg :fault :initform nil :reader sequence-fault
           :documentation "The specification error the model signalled
 while the case was generated or validated, or NIL.")
@@ -153,6 +156,15 @@ ST:ARGUMENTS."))
   "True when the command sequence SEQUENCE starts from a state that was
 passed to `st:commands`, not from the model's `st:initial-state`."
   (commands-spec-initial-state-given (sequence-spec sequence)))
+
+(defun spec-allows-command-p (spec name)
+  "True when the command named NAME may occur in a case of SPEC: it is a
+command of the spec's model and its :ONLY and :EXCEPT let it through."
+  (and (or (null (commands-spec-only spec))
+           (member name (commands-spec-only spec)))
+       (not (member name (commands-spec-except spec)))
+       (registered-weight (commands-spec-prototype spec) name)
+       t))
 
 (defun sequence-length (sequence)
   "The number of steps of the command sequence SEQUENCE."
@@ -281,9 +293,11 @@ argument plist, or a plist of generators and constants."))))))
                    command)
                callouts))))))
 
-(defconstant +max-total-weight+ (expt 2 32)
-  "The largest sum of integer weights one choice of a command is drawn
-from; a choice is an (unsigned-byte 64).")
+(alexandria:define-constant +max-total-weight+ (expt 2 32) :test #'=
+  :documentation "The largest sum of integer weights one choice of a
+command is drawn from; a choice is an (unsigned-byte 64).  Not a DEFCONSTANT: the value is
+a bignum where fixnums are narrow, and a bignum is not EQL to itself when
+the file is loaded again.")
 
 (defun integer-weights (weights)
   "The positive reals WEIGHTS as positive integers in the same
@@ -521,32 +535,57 @@ answers."
   "SEQUENCE as a valid case of SPEC: with the initial state of SPEC
 installed and the steps that no longer fit dropped.  Returns SEQUENCE
 itself when it is valid as it stands."
-  (if (eq spec (sequence-validated sequence))
-      sequence
-      (let ((same-start (state-equal (sequence-initial-state sequence)
-                                     (commands-spec-initial-state spec))))
-        (multiple-value-bind (steps changedp state fault fault-step)
-            (validate-steps-to-fault (commands-spec-initial-state spec)
-                                     (sequence-steps sequence))
-          (declare (ignore state))
-          ;; A fault that arose before a step was made, in ST:WEIGHT or
-          ;; ST:ARGUMENTS, is not met again by threading the steps; it
-          ;; stays with a case whose steps are all still there.
-          (when (and (null fault)
-                     (not changedp)
-                     (sequence-fault sequence)
-                     (null (sequence-fault-step sequence)))
-            (setf fault (sequence-fault sequence)))
-          (cond ((and same-start (not changedp)
-                      (eq spec (sequence-spec sequence))
-                      (eq fault (sequence-fault sequence)))
-                 (setf (sequence-validated sequence) spec)
-                 sequence)
-                (t
-                 (make-command-sequence spec (sequence-size sequence) steps
-                                        :validated t
-                                        :fault fault
-                                        :fault-step fault-step)))))))
+  (cond
+    ((eq spec (sequence-validated sequence))
+     sequence)
+    ((not (eq (commands-spec-model spec) (sequence-model sequence)))
+     ;; The case was generated for another model, as happens when the model
+     ;; is itself generated and a replay chose another one.  Its steps mean
+     ;; nothing here, even where both models know a command of that name;
+     ;; what remains is the simplest case of this model, the one the pin
+     ;; generates when it has no stored value at all.
+     (make-command-sequence spec (sequence-size sequence) '() :validated t))
+    (t
+     (let* ((same-start (state-equal (sequence-initial-state sequence)
+                                     (commands-spec-initial-state spec)))
+            (old (sequence-spec sequence))
+            (all-steps (sequence-steps sequence))
+            ;; Another generator of the same model may exclude commands.
+            (fitting (if (or (eq spec old)
+                             (and (equal (commands-spec-only spec)
+                                         (commands-spec-only old))
+                                  (equal (commands-spec-except spec)
+                                         (commands-spec-except old))))
+                         all-steps
+                         (remove-if-not
+                          (lambda (step)
+                            (spec-allows-command-p
+                             spec (command-name (step-command step))))
+                          all-steps))))
+       (multiple-value-bind (steps changedp state fault fault-step)
+           (validate-steps-to-fault (commands-spec-initial-state spec)
+                                    fitting)
+         (declare (ignore state))
+         (unless (= (length fitting) (length all-steps))
+           (setf changedp t))
+         ;; A fault that arose before a step was made, in ST:WEIGHT or
+         ;; ST:ARGUMENTS, is not met again by threading the steps; it
+         ;; stays with a case whose steps are all still there.
+         (when (and (null fault)
+                    (not changedp)
+                    (sequence-fault sequence)
+                    (null (sequence-fault-step sequence)))
+           (setf fault (sequence-fault sequence)))
+         (cond ((and same-start (not changedp)
+                     (eq spec (sequence-spec sequence))
+                     (eq fault (sequence-fault sequence)))
+                (setf (sequence-validated sequence) spec)
+                sequence)
+               (t
+                (make-command-sequence spec (sequence-size sequence) steps
+                                       :validated t
+                                       :fault fault
+                                       :fault-step fault-step))))))))
 
 (defmethod tc:validate-pinned-value ((value command-sequence)
                                      (context draw-context))
@@ -646,9 +685,10 @@ the simplest."
                      ((or malformed-data-form invalid-command) ()
                        (stale)))))
         (dolist (step steps)
-          ;; A command that is no longer registered for the model.
-          (unless (registered-weight (commands-spec-prototype spec)
-                                     (step-command step))
+          ;; A command that is no longer registered for the model, or that
+          ;; this generator excludes.
+          (unless (spec-allows-command-p spec
+                                         (command-name (step-command step)))
             (stale)))
         ;; A saved case is a regression case.  If the model no longer
         ;; accepts its steps as they are, replaying what is left of it

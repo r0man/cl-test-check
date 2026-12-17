@@ -306,3 +306,104 @@ loaded from MODEL-FILE and the failure database in DATABASE."
     ;; With the old model the entry is as good as before.
     (is equal '(:fails)
         (tc:result-entry-statuses (database-recheck 'stepper-sequential)))))
+
+;;; A model that looks symbolic values up by identity
+
+(defstruct badge id)
+
+(defvar *next-badge* 0)
+
+(st:defmodel badges ()
+  ((ids :initform '())))
+
+(st:defcommand issue-badge (badges) ()
+  (:run (make-badge :id (incf *next-badge*)))
+  (:next :ids (append ids (list (st:call 'badge-id result)))))
+
+(st:defcommand check-badge (badges) ((id (st:one-of-known ids)))
+  (:weight (if ids 2 0))
+  ;; MEMBER compares with EQL: the symbolic call in the argument must be
+  ;; the very object the state holds, also when the shrinker computes the
+  ;; state again and when the case comes from the database.
+  (:pre (member id ids))
+  (:run (if (> id 3) :lost (* 2 id)))
+  (:next :ids (cons id (remove id ids)))
+  (:post (tc:is (integerp result))))
+
+(tc:defproperty badges-sequential ((cmds (st:commands 'badges)))
+  (setf *next-badge* 0)
+  (st:run-commands cmds))
+
+(defclass lockers (st:model)
+  ((open :initarg :open :initform '() :reader lockers-open)))
+(defclass open-locker (st:command) ())
+(defclass close-locker (st:command) ((locker :initarg :locker)))
+(st:register-command 'lockers 'open-locker)
+(st:register-command 'lockers 'close-locker)
+
+(defvar *locker-count* 0)
+
+(defmethod st:execute ((command open-locker) context)
+  (declare (ignore context))
+  (incf *locker-count*))
+
+(defmethod st:next-state ((state lockers) (command open-locker) result)
+  ;; The variable itself is stored.
+  (st:update state :open (cons result (lockers-open state))))
+
+(defmethod st:weight ((state lockers) (command close-locker))
+  (if (lockers-open state) 1 0))
+
+(defmethod st:arguments ((state lockers) (command close-locker))
+  (list :locker (st:one-of-known (lockers-open state))))
+
+(defmethod st:precondition and ((state lockers) (command close-locker))
+  (member (slot-value command 'locker) (lockers-open state)))
+
+(defmethod st:execute ((command close-locker) context)
+  (declare (ignore context))
+  (if (= 3 (slot-value command 'locker)) :jammed :closed))
+
+(defmethod st:next-state ((state lockers) (command close-locker) result)
+  (st:update state :open (remove (slot-value command 'locker)
+                                 (lockers-open state))))
+
+(defmethod st:postcondition and ((state lockers) (command close-locker)
+                                 result)
+  (eq result :closed))
+
+(tc:defproperty lockers-sequential ((cmds (st:commands 'lockers)))
+  (setf *locker-count* 0)
+  (st:run-commands cmds))
+
+(define-test a-model-that-finds-symbolic-values-by-identity-shrinks-and-replays
+  ;; Symbolic calls: four badges and the check of the fourth.
+  (with-temporary-database ()
+    (let* ((result (database-check 'badges-sequential :seed 1 :cases 300))
+           (minimal (minimal-sequence result)))
+      (is equal '(:postcondition check-badge) (failure-detail result))
+      (is equal '(issue-badge issue-badge issue-badge issue-badge check-badge)
+          (command-names minimal))
+      (true (< (st:sequence-length minimal)
+               (st:sequence-length (original-sequence result))))
+      (true (contains-p "(:CALL" (entry-file-text)))
+      ;; The saved case is still a case of the model: not stale.
+      (let ((again (database-recheck 'badges-sequential)))
+        (is equal '(:fails) (tc:result-entry-statuses again))
+        (is equal (command-names minimal)
+            (command-names (minimal-sequence again))))))
+  ;; Variables: three lockers and the closing of the third.
+  (with-temporary-database ()
+    (let* ((result (database-check 'lockers-sequential :seed 1 :cases 300))
+           (minimal (minimal-sequence result)))
+      (is equal '(open-locker open-locker open-locker close-locker)
+          (command-names minimal))
+      ;; It is the third locker that is closed.
+      (let ((steps (st:sequence-steps minimal)))
+        (is eq (st:step-var (svref steps 2))
+            (slot-value (st:step-command (svref steps 3)) 'locker)))
+      (true (< (st:sequence-length minimal)
+               (st:sequence-length (original-sequence result))))
+      (let ((again (database-recheck 'lockers-sequential)))
+        (is equal '(:fails) (tc:result-entry-statuses again))
+        (is equal (calls minimal) (calls (minimal-sequence again)))))))

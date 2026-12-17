@@ -82,11 +82,52 @@ the function that tries a candidate."
   (try nil :type function :read-only t))
 
 (defun state-before (sequence index)
-  "The symbolic state before step INDEX of SEQUENCE."
-  (let ((state (sequence-initial-state sequence))
+  "The symbolic state before step INDEX of SEQUENCE.
+
+The states are kept in SEQUENCE as they are computed, each from the one
+before it, so that the shrinker, which asks for the state before one step
+after another and before the same step again and again, calls
+`st:next-state` once for each step of a case and not once for each step
+ahead of every step it looks at.  A sequence and its steps are immutable
+and the model is a pure function of them, which is what makes the states
+safe to keep."
+  (let ((states (or (sequence-states sequence)
+                    (setf (sequence-states sequence)
+                          (let ((states (make-array
+                                         (1+ (sequence-length sequence))
+                                         :fill-pointer 0)))
+                            (vector-push (sequence-initial-state sequence)
+                                         states)
+                            states))))
         (steps (sequence-steps sequence)))
-    (dotimes (i index state)
-      (setf state (symbolic-next-state state (svref steps i))))))
+    (loop for known = (fill-pointer states)
+          while (<= known index)
+          do (vector-push (symbolic-next-state (aref states (1- known))
+                                               (svref steps (1- known)))
+                          states))
+    (aref states index)))
+
+(defun inherit-states (sequence from)
+  "Give SEQUENCE the states that FROM, the sequence it was derived from,
+has already computed for the steps both begin with, and return SEQUENCE.
+An accepted candidate differs from the case before it from one step on;
+the states up to there carry over, and the sweep that follows goes on from
+them instead of from the initial state."
+  (let ((known (sequence-states from)))
+    (when (and known
+               (not (eq sequence from))
+               (null (sequence-states sequence))
+               (eq (sequence-initial-state sequence)
+                   (sequence-initial-state from)))
+      (let* ((steps (sequence-steps sequence))
+             (old (sequence-steps from))
+             (common (or (mismatch steps old :test #'eq)
+                         (length steps)))
+             (count (min (1+ common) (fill-pointer known)))
+             (states (make-array (1+ (length steps)) :fill-pointer count)))
+        (replace states known :end2 count)
+        (setf (sequence-states sequence) states))))
+  sequence)
 
 (defun valid-candidate (sequence steps &key keep)
   "The validated sequence made of STEPS, a candidate derived from
@@ -145,7 +186,8 @@ from START on, and return true."
                        (funcall (shrinking-try shrinking) candidate
                                 :smaller smaller))))
     (when accepted
-      (setf (shrinking-current shrinking) accepted)
+      (setf (shrinking-current shrinking)
+            (inherit-states accepted (shrinking-current shrinking)))
       (when *resynchronise*
         (resynchronise shrinking start))
       t)))
@@ -193,7 +235,8 @@ case unchanged."
                                        (funcall (shrinking-try shrinking)
                                                 candidate :smaller nil))))
                            (if accepted
-                               (setf (shrinking-current shrinking) accepted)
+                               (setf (shrinking-current shrinking)
+                                     (inherit-states accepted current))
                                (setf (step-stale step) hash))))))))))
         (incf index)))))
 

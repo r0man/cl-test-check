@@ -610,3 +610,89 @@ precondition holds on the symbolic state."
            (lambda ()
              (st::validate-steps (make-instance 'peeping)
                                  (vector (make-test-step 1 'peep))))))))
+
+;;; A case belongs to the model it was generated for
+
+(st:defmodel left-model ()
+  ((n :initform 0)))
+
+(st:defmodel right-model ()
+  ((n :initform 0)))
+
+(st:defcommand left-op (left-model) ()
+  (:run :left)
+  (:next :n (1+ n)))
+
+(st:defcommand right-op (right-model) ((x (gen:integer 0 3)))
+  (:run (when (= x 3) (error "The right model's bug.")) :right)
+  (:next :n (1+ n)))
+
+(defvar *foreign-commands* '()
+  "The commands a property met that its model does not have.")
+
+(tc:defproperty either-model ((model (gen:element '(left-model right-model)))
+                              (cmds (st:commands model)))
+  (dolist (name (command-names cmds))
+    (unless (st:registered-weight model name)
+      (push (list model name) *foreign-commands*)))
+  (st:run-commands cmds))
+
+(define-test a-pinned-case-is-not-reused-for-another-model
+  ;; Validated for another model, a case becomes that model's simplest
+  ;; case; none of its steps is run against a model it was not made for.
+  (let* ((sequence (find-if (lambda (sequence)
+                              (plusp (st:sequence-length sequence)))
+                            (sample-sequences (st:commands 'right-model))))
+         (other (st::make-draw-context (st::make-commands-spec 'left-model)
+                                       30))
+         (repaired (tc:validate-pinned-value sequence other)))
+    (is eq 'left-model (st::sequence-model repaired))
+    (is eql 0 (st:sequence-length repaired))
+    (of-type left-model (st:sequence-initial-state repaired))
+    (true (tc:pinned-value-less-p repaired sequence))
+    ;; The original is untouched.
+    (is eq 'right-model (st::sequence-model sequence)))
+  ;; The model is generated, and the shrinker tries the other one with the
+  ;; commands it has: that candidate must not fail on RIGHT-OP.
+  (let* ((*foreign-commands* '())
+         (result (quiet-check 'either-model :seed 3 :cases 300))
+         (minimal (minimal-sequence result)))
+    (false (tc:result-passed-p result))
+    (is equal '() *foreign-commands*)
+    (is eq 'right-model (st::sequence-model minimal))
+    (is equal '((right-op 3)) (calls minimal))))
+
+(define-test a-pinned-case-keeps-only-the-commands-its-generator-allows
+  ;; Two generators of one model that differ in :ONLY or :EXCEPT.
+  (let* ((sequence (find-if (lambda (sequence)
+                              (and (member 'bump (command-names sequence))
+                                   (member 'peek (command-names sequence))))
+                            (sample-sequences (st:commands 'tally))))
+         (only (tc:validate-pinned-value
+                sequence
+                (st::make-draw-context
+                 (st::make-commands-spec 'tally :only '(bump)) 30)))
+         (except (tc:validate-pinned-value
+                  sequence
+                  (st::make-draw-context
+                   (st::make-commands-spec 'tally :except '(bump)) 30))))
+    (is equal (remove 'bump (command-names sequence) :test-not #'eq)
+        (command-names only))
+    (false (member 'bump (command-names except)))
+    (true (valid-sequence-p except))
+    ;; A saved case with a command the generator excludes is stale.
+    (multiple-value-bind (form savedp) (tc:pinned-value-data-form sequence)
+      (true savedp)
+      (fail (tc:load-pinned-value
+             'st:commands form
+             (st::make-draw-context
+              (st::make-commands-spec 'tally :only '(bump)) 30))
+          'tc:stale-entry))))
+
+(define-test the-largest-total-weight-is-a-constant-that-loads-twice
+  ;; A bignum where fixnums are narrow; DEFCONSTANT would refuse to load
+  ;; the file a second time there.
+  (is = (expt 2 32) st::+max-total-weight+)
+  (true (constantp 'st::+max-total-weight+))
+  (finish (eval '(alexandria:define-constant st::+max-total-weight+
+                  (expt 2 32) :test #'=))))

@@ -611,7 +611,14 @@ it is defined.  The default holds.")
    "Run COMMAND against the real system and return its result.
 
 COMMAND is a copy with its arguments resolved, CONTEXT the value
-ST:*CONTEXT* is bound to.  The model state is not available (D9).")
+ST:*CONTEXT* is bound to.  The model state is not available (D9).
+
+The lists, strings, vectors, arrays and hash tables among the arguments are
+fresh copies of what the case holds, so the system may modify them: the
+case that is replayed, shrunk, reported and saved does not change, and
+neither does what the model sees.  Results of earlier steps are passed on
+as the objects they are.  Two commands that were generated with the same
+list therefore get two lists that are EQUAL and not EQ.")
   (:method ((command command) context)
     (declare (ignore context))
     (specification-error

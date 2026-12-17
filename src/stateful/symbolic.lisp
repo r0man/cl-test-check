@@ -8,17 +8,37 @@
 ;;; Variables and symbolic calls
 ;;; ------------------------------------------------------------------
 
-(defstruct (var (:constructor make-var (id))
+(defstruct (var (:constructor %make-var (id))
                 (:copier nil))
   "The result of step ID, not yet known: Quviq's {var, N}.
 
 Variables are numbered uniquely across a case, parallel branches included.
-Two variables with the same number denote the same result, although they
-need not be EQ."
+Two variables with the same number denote the same result and are the same
+object: ST:MAKE-VAR interns them, so a variable that a model stored in its
+state is EQ to the one a later command carries as an argument, during
+generation, in every validation of the shrinker and after a case was
+loaded from the failure database.  A model may therefore look a variable up
+with MEMBER, REMOVE, ASSOC or in an EQL hash table."
   (id 0 :type (integer 0) :read-only t))
 
+(defvar *intern-lock* (bordeaux-threads:make-lock "test-check symbolic values")
+  "Guards the tables of interned variables and symbolic calls.")
+
+(defvar *interned-vars* (make-hash-table :test 'eql)
+  "Variable number -> the variable.  A variable is immutable and tiny, and
+a case numbers its variables from 1, so the table stays as small as the
+longest case.")
+
+(defun make-var (id)
+  "Return the variable numbered ID, a non-negative integer.  It is the same
+object every time: two variables are EQ exactly when their numbers are
+equal."
+  (check-type id (integer 0))
+  (bordeaux-threads:with-lock-held (*intern-lock*)
+    (or (gethash id *interned-vars*)
+        (setf (gethash id *interned-vars*) (%make-var id)))))
+
 (document-functions
-  (make-var "Return the variable numbered ID, a non-negative integer.")
   (var-p "True when OBJECT is a variable.")
   (var-id "The number of the variable VAR: that of the step whose result it
 stands for."))
@@ -35,7 +55,8 @@ stands for."))
   "A call to make once its arguments are known: Quviq's {call, M, F, Args}.
 
 FUNCTION is a symbol, never a function object, so that a case can be
-printed and read back.  Made with ST:CALL."
+printed and read back.  Made with ST:CALL, which interns: see there for
+when two symbolic calls are the same object."
   (function nil :type symbol :read-only t)
   (arguments '() :type list :read-only t))
 
@@ -54,6 +75,43 @@ elements may be symbolic themselves."))
                 (symbolic-call-function call)
                 (symbolic-call-arguments call)))))
 
+(defvar *interned-calls* (make-hash-table :test 'equal)
+  "(FUNCTION . ARGUMENTS) -> the symbolic call, compared with EQUAL.
+
+Only calls that mention a variable or another symbolic call and otherwise
+hold plain data are kept here, see `internable-arguments-p`: these are the
+calls a model stores in a symbolic state, and there are about as many of
+them as a case has steps, because variables are interned by number.  A
+call on real values, as ST:NEXT-STATE makes it at execution, is never
+entered, so the table keeps no result of the system under test alive.")
+
+(defun internable-arguments-p (arguments)
+  "True when a symbolic call on the list ARGUMENTS has an identity: when
+ARGUMENTS mention a variable or a symbolic call, and hold nothing but
+those, numbers, characters, symbols, strings and lists of these."
+  (let ((symbolicp nil))
+    (labels ((plainp (object)
+               (typecase object
+                 ((or var symbolic-call) (setf symbolicp t))
+                 ((or number character symbol string) t)
+                 (cons (loop for tail = object then (cdr tail)
+                             while (consp tail)
+                             always (plainp (car tail))
+                             finally (return (plainp tail))))
+                 (t nil))))
+      (and (every #'plainp arguments) symbolicp))))
+
+(defun intern-symbolic-call (function arguments)
+  "The symbolic call of FUNCTION on the list ARGUMENTS, which the call
+keeps.  See ST:CALL for when it is an existing object."
+  (if (internable-arguments-p arguments)
+      (let ((key (cons function arguments)))
+        (bordeaux-threads:with-lock-held (*intern-lock*)
+          (or (gethash key *interned-calls*)
+              (setf (gethash key *interned-calls*)
+                    (%make-symbolic-call function arguments)))))
+      (%make-symbolic-call function arguments)))
+
 (defun call (function &rest arguments)
   "Return the symbolic call of FUNCTION, a symbol, on ARGUMENTS.
 
@@ -61,7 +119,21 @@ ST:NEXT-STATE uses it to store part of a result that is still a variable:
 (st:call 'token-id result).  ST:RESOLVE makes the call once the arguments
 are known.  FUNCTION must depend on its arguments only and have no side
 effect, because each distinct call is made once per execution and its value
-is reused."
+is reused.
+
+A symbolic call on a variable has an identity, as the variable has: the
+same function on the same arguments gives the same object, wherever and
+whenever the call is made.  (st:call 'token-id result) is therefore EQ to
+itself in generation, in every validation of the shrinker and after a case
+was loaded from the failure database, and a model may look it up with
+MEMBER, REMOVE or in an EQL hash table.  Precisely: a call is interned when
+its arguments mention a variable or another symbolic call and hold, besides
+those, only numbers, characters, symbols, strings and lists of these; two
+such calls are EQ when their functions are and their arguments are pairwise
+EQUAL.  Any other call is a new object every time: one on real values, as
+at execution, or one with a vector, a hash table or an instance among its
+arguments.  ST:STATE-EQUAL compares all of them by structure.  The
+arguments of a call must not be modified afterwards."
   (unless (and function (symbolp function) (not (keywordp function)))
     (specification-error
      :invalid-call
@@ -69,7 +141,7 @@ is reused."
      :datum function :operation 'call
      :hint (format nil "ST:CALL names its function by symbol, as in ~
 (st:call 'car x), so that a case can be printed and read back.")))
-  (%make-symbolic-call function (copy-list arguments)))
+  (intern-symbolic-call function (copy-list arguments)))
 
 (defun symbolic-p (object)
   "True when OBJECT is a variable or a symbolic call.
@@ -83,9 +155,10 @@ ST:VARIABLES-OF."
   (= (var-id a) (var-id b)))
 
 (defmethod state-equal ((a symbolic-call) (b symbolic-call))
-  (and (eq (symbolic-call-function a) (symbolic-call-function b))
-       (state-equal (symbolic-call-arguments a)
-                    (symbolic-call-arguments b))))
+  (or (eq a b)
+      (and (eq (symbolic-call-function a) (symbolic-call-function b))
+           (state-equal (symbolic-call-arguments a)
+                        (symbolic-call-arguments b)))))
 
 ;;; ------------------------------------------------------------------
 ;;; Signalled results
@@ -596,47 +669,28 @@ ST:UNWRITABLE-VALUE.  A symbol without a home package does not."
       symbol
       (unwritable symbol)))
 
-(defun readable-number-p (number)
-  "True when NUMBER has a readable syntax: it is not an infinity or a NaN,
-and has no such part."
-  (flet ((finitep (float)
-           (handler-case
-               (and (= float float)
-                    (<= (abs float)
-                        ;; COND, not TYPECASE: some of these types
-                        ;; coincide in every implementation.
-                        (cond ((typep float 'short-float)
-                               most-positive-short-float)
-                              ((typep float 'single-float)
-                               most-positive-single-float)
-                              ((typep float 'double-float)
-                               most-positive-double-float)
-                              (t most-positive-long-float))))
-             (error () nil))))
-    (etypecase number
-      (rational t)
-      (float (finitep number))
-      (complex (and (readable-number-p (realpart number))
-                    (readable-number-p (imagpart number)))))))
-
-(defun atomic-literal-p (value)
-  "True when VALUE is an atom that is written as itself.  Signals
-ST:UNWRITABLE-VALUE for a symbol or a number that would not read back."
-  (typecase value
-    (number (if (readable-number-p value) t (unwritable value)))
-    ((or character string bit-vector) t)
-    (symbol (writable-symbol value) t)
-    (t nil)))
-
 (defun general-vector-p (value)
   (and (vectorp value) (eq t (array-element-type value))))
+
+(defun writable-atom-p (value)
+  "True when VALUE, which is neither a cons nor a general vector, can be
+written verbatim: when the failure database of the core can save it.  The
+core decides, with its own predicate, so that this layer accepts nothing
+the core cannot write.  Of the specialised vectors only strings and bit
+vectors pass, the ones that are read back as what they were."
+  (and (or (not (arrayp value)) (stringp value) (bit-vector-p value))
+       (tc::plain-data-p value)))
 
 (defun literal-p (value)
   "True when VALUE holds no symbolic value and can be written verbatim.
 False when it holds a variable, a symbolic call or a signalled object.
-Signals ST:UNWRITABLE-VALUE when it holds anything that has no data form."
-  (cond ((atomic-literal-p value) t)
-        ((or (symbolic-p value) (%signalled-p value)) nil)
+Signals ST:UNWRITABLE-VALUE when it holds anything that has no data form.
+
+What can be written verbatim is what the failure database of the core can
+save, and the core decides that: this function descends lists and general
+vectors, which may hold symbolic values, and asks the core about everything
+else."
+  (cond ((or (symbolic-p value) (%signalled-p value)) nil)
         ((consp value)
          (let ((literalp t))
            (loop for tail = value then (cdr tail)
@@ -652,13 +706,14 @@ Signals ST:UNWRITABLE-VALUE when it holds anything that has no data form."
                  do (unless (literal-p item)
                       (setf literalp nil)))
            literalp))
+        ((writable-atom-p value) t)
         (t (unwritable value))))
 
 (defun data-form (value)
   "Return the data form of VALUE: a form built from numbers, characters,
-strings, interned symbols, lists and vectors only, which prints readably
-under standard syntax and from which
-ST:LOAD-DATA-FORM rebuilds VALUE without evaluating anything.
+strings, interned symbols, lists and vectors only, which the failure
+database can write and from which ST:LOAD-DATA-FORM rebuilds VALUE without
+evaluating anything.
 
   a variable                    (:var n)
   a symbolic call               (:call name form ...)
@@ -669,9 +724,10 @@ ST:LOAD-DATA-FORM rebuilds VALUE without evaluating anything.
   anything else that is allowed itself
 
 A literal list is quoted so that it cannot be mistaken for one of the
-tagged forms.  Signals ST:UNWRITABLE-VALUE for any other object, for a
-symbol without a home package and for a float that is an infinity or not a
-number; a case that holds one is not saved."
+tagged forms.  An atom is allowed when the failure database of the core
+can save it, which the core decides; a symbol without a home package cannot
+be.  Signals ST:UNWRITABLE-VALUE for any other object; a case that holds
+one is not saved."
   (cond ((var-p value)
          (list :var (var-id value)))
         ((symbolic-call-p value)
@@ -679,8 +735,6 @@ number; a case that holds one is not saved."
                 (mapcar #'data-form (symbolic-call-arguments value))))
         ((%signalled-p value)
          (list :signals (writable-symbol (%signalled-type value))))
-        ((atomic-literal-p value)
-         value)
         ((consp value)
          (cond ((literal-p value)
                 (list 'quote value))
@@ -697,6 +751,8 @@ number; a case that holds one is not saved."
          (if (literal-p value)
              value
              (cons :vector (map 'list #'data-form value))))
+        ((writable-atom-p value)
+         value)
         (t (unwritable value))))
 
 (defun load-data-form (form)
@@ -728,9 +784,9 @@ data form."
                                       (symbolp (first rest))
                                       (not (keywordp (first rest))))
                            (malformed))
-                         (%make-symbolic-call (first rest)
-                                              (mapcar #'load-form
-                                                      (rest rest))))
+                         (intern-symbolic-call (first rest)
+                                               (mapcar #'load-form
+                                                       (rest rest))))
                         (:signals
                          (unless (and (= 1 (length rest))
                                       (first rest)

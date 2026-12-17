@@ -726,3 +726,50 @@ returned 1.")
     (fail (st:step-through (tc:result-failure result)
                            :case :smallest :interactive nil
                            :stream (make-broadcast-stream)))))
+
+(define-test a-step-that-fails-before-it-is-announced-gets-its-own-header
+  ;; Without the NEW the PUT cannot resolve its queue: it fails before the
+  ;; stepper was told about it.  Its failure belongs under its own header,
+  ;; not under that of the skipped step.
+  (let ((sequence (queue-sequence '(:new 0) '(:put 3) :size)))
+    (multiple-value-bind (trace output stops)
+        (in-queue-package
+          (stepping () sequence
+            (when (and (eq :before (st:stepper-stop-phase stop))
+                       (= 0 (st:stepper-stop-index stop)))
+              (st:skip stop))))
+      (is equal '((:before 0) (:failed 1)) stops)
+      (is equal '(:skipped :specification-error)
+          (mapcar #'st:trace-entry-verdict
+                  (st:execution-trace-entries trace)))
+      (let ((first-header (search "Step 1 of 3: (new 1)" output))
+            (skipped (search "  skipped" output))
+            (second-header (search "Step 2 of 3: (put q 3)" output))
+            (failure (search "✗ specification error" output)))
+        (true (and first-header skipped second-header failure))
+        (true (< first-header skipped second-header failure)))
+      (is eql 1 (count-substrings "Step 2 of 3" output))
+      (true (contains-p "  not executed" output))))
+  ;; A step that was announced is not announced again when it fails.
+  (let ((sequence (queue-sequence '(:new 0) '(:put 3) :get :size)))
+    (multiple-value-bind (trace output)
+        (in-queue-package
+          (stepping () sequence
+            (when (and (eq :before (st:stepper-stop-phase stop))
+                       (= 1 (st:stepper-stop-index stop)))
+              (st:skip stop))))
+      (declare (ignore trace))
+      (is eql 1 (count-substrings "Step 3 of 4" output))))
+  ;; Trace mode shares the hook, and the rule.
+  (let* ((sequence (st::make-command-sequence
+                    (st::make-commands-spec 'registry) 10
+                    (list (make-test-step 1 'create)
+                          (make-test-step 2 'use :id (v 7)))
+                    :validated t))
+         (output (with-output-to-string (stream)
+                   (st:execute-sequence
+                    sequence :step-hook (st:make-trace-hook stream)))))
+    (is eql 1 (count-substrings "Step 1 of 2" output))
+    (is eql 1 (count-substrings "Step 2 of 2" output))
+    (true (< (search "Step 2 of 2" output)
+             (search "specification error" output)))))
