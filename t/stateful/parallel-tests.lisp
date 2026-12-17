@@ -464,8 +464,7 @@ branches were handed the same ticket."
 before it and, in a branch, of the steps before it in that branch."
   (flet ((bound-p (steps bound)
            (loop for step across steps
-                 always (subsetp (st:variables-of (st:step-command step))
-                                 bound)
+                 always (subsetp (st:variables-of step) bound)
                  do (push (st:var-id (st:step-var step)) bound))))
     (let ((prefix (st:parallel-case-prefix case)))
       (and (bound-p prefix '())
@@ -2124,6 +2123,139 @@ numbered in that order."
                      (slot-value (st:step-command step) 'note))
              (st:sequence-steps case)))))
 
+;;; Code under test that modifies its arguments, in a branch.
+
+(st:defmodel par-sorter () ())
+
+(st:defcommand par-sort-in-place (par-sorter)
+    ((xs (gen:list (gen:integer 0 100))))
+  ;; Destructive, as SORT may be; right only for the list as it was made.
+  (:run (let ((first (first xs)))
+          (setf (first xs) :gone)
+          (setf (cdr xs) nil)
+          first))
+  (:post (tc:is (eql result (first xs)))))
+
+(define-test the-system-cannot-change-the-case-in-a-branch
+  ;; As in a sequential run, EXECUTE gets copies of the argument data.
+  (let* ((left (list 9 3 7 1))
+         (right (list 5 4))
+         (case (par-hand-case 'par-sorter '()
+                              `((par-sort-in-place :xs ,left))
+                              `((par-sort-in-place :xs ,right)))))
+    ;; Every repetition runs the case as it was generated, and the model
+    ;; judges the result with the arguments as they were.
+    (multiple-value-bind (passed execution)
+        (st:run-parallel-commands case :repeat 3 :sequential-check nil)
+      (true passed)
+      (is equal '((9 3 7 1) (5 4))
+          (mapcar (lambda (branch)
+                    (st:command-argument
+                     (st:outcome-command (first branch)) :xs))
+                  (st:parallel-execution-branches execution))))
+    (is equal '(9 3 7 1) left)
+    (is equal '(5 4) right)
+    (is eq left (st:command-argument
+                 (st:step-command (svref (st:sequence-steps case) 0)) :xs))))
+
+;;; ------------------------------------------------------------------
+;;; A result that only a callout pattern mentions
+;;; ------------------------------------------------------------------
+
+(declaim (notinline par-publish) (ftype (function (t) t) par-publish))
+(defun par-publish (token)
+  (error "The real PAR-PUBLISH was called: ~S." token))
+
+(st:defmodel par-ledger ()
+  ((last :initform nil)))
+
+(defmethod st:setup ((model par-ledger) state)
+  (declare (ignore state))
+  (list nil))
+
+(st:defcommand par-issue (par-ledger) ()
+  (:run (setf (car (st:context)) (list :token)))
+  (:next :last result))
+
+(defun par-kind-of (token)
+  (declare (ignore token))
+  :token)
+
+;; No argument of this command is symbolic; its callout pattern is, once a
+;; token was issued.  What the pattern comes to does not depend on which
+;; token it was, so that the model holds in every interleaving.
+(st:defcommand par-announce (par-ledger) ()
+  (:callouts (note (par-publish (st:call 'par-kind-of last))
+                   (gen:return :ok)))
+  (:run (par-publish :token)))
+
+(st:defcommand par-idle (par-ledger) ()
+  (:run :idle))
+
+(tc:defproperty par-ledger-parallel ((cmds (st:parallel-commands 'par-ledger)))
+  (push cmds *par-seen-cases*)
+  (st:run-parallel-commands cmds :repeat 2))
+
+(defun par-validated (case)
+  (tc:validate-pinned-value
+   case (st::make-parallel-context (st::sequence-spec case) 10
+                                   (length (st:parallel-case-branches case)))))
+
+(define-test a-variable-in-a-callout-pattern-is-a-dependency-of-its-step
+  ;; The variables of a step are those of its command and of its callouts.
+  (let* ((case (par-validated
+                (par-hand-case 'par-ledger '(par-issue par-announce)
+                               '() '())))
+         (announce (svref (st:sequence-steps case) 1)))
+    (is equal '() (st:variables-of (st:step-command announce)))
+    (is equal '(1) (st:variables-of announce)))
+  ;; A step whose pattern names the result of another branch cannot run
+  ;; beside that branch: the repair moves the tail into the prefix until it
+  ;; can.
+  (let ((case (par-validated
+               (par-hand-case 'par-ledger '()
+                              '(par-issue) '(par-announce par-idle)))))
+    (is equal '(par-issue) (par-step-names (st:parallel-case-prefix case)))
+    (true (par-valid-parallel-case-p case))
+    (true (par-all-variables-bound-p case))
+    (true (st:run-parallel-commands case :repeat 2)))
+  ;; In its own branch the step stays where it is.
+  (let ((case (par-validated
+               (par-hand-case 'par-ledger '()
+                              '(par-issue par-announce) '(par-idle)))))
+    (is equal '((par-issue par-announce) (par-idle)) (par-branch-names case))
+    (true (st:run-parallel-commands case :repeat 2)))
+  ;; A pattern computed for an earlier shape of the case costs no step:
+  ;; without the PAR-ISSUE, the announcement mentions no result and stays.
+  (let* ((case (par-validated
+                (par-hand-case 'par-ledger '(par-issue)
+                               '(par-announce) '(par-idle))))
+         (steps (st:sequence-steps case))
+         (candidate (st::make-parallel-case
+                     (st::sequence-spec case) 10 '()
+                     (list (list (svref steps 1)) (list (svref steps 2)))))
+         (valid (par-validated candidate)))
+    (is equal '(1) (st:variables-of (svref steps 1)))
+    (is equal '((par-announce) (par-idle)) (par-branch-names valid))
+    (is equal '() (st:variables-of
+                   (svref (first (st:parallel-case-branches valid)) 0)))
+    (true (st:run-parallel-commands valid :repeat 2)))
+  ;; Generated cases deal such a step to the branch of its result, and
+  ;; every one of them runs.
+  (let* ((*par-seen-cases* '())
+         (result (par-check 'par-ledger-parallel :seed 1 :cases 300)))
+    (true (tc:result-passed-p result))
+    (true (every #'par-all-variables-bound-p *par-seen-cases*))
+    (true (some (lambda (case)
+                  (some (lambda (branch)
+                          (some (lambda (step)
+                                  (and (st:variables-of step)
+                                       (null (st:variables-of
+                                              (st:step-command step)))))
+                                branch))
+                        (st:parallel-case-branches case)))
+                *par-seen-cases*))))
+
 ;;; ------------------------------------------------------------------
 ;;; Loading, moving, warning
 ;;; ------------------------------------------------------------------
@@ -2139,6 +2271,73 @@ numbered in that order."
     (fail (tc:load-pinned-value 'st:parallel-commands form
                                 (st::make-parallel-context spec 10 2))
         'tc:stale-entry)))
+
+;;; A case belongs to the model it was generated for; see the tests of
+;;; the same for command sequences.
+
+(tc:defproperty par-either-model
+    ((model (gen:element '(left-model right-model)))
+     (cmds (st:parallel-commands model)))
+  (dolist (name (command-names cmds))
+    (unless (st:registered-weight model name)
+      (push (list model name) *foreign-commands*)))
+  (st:run-parallel-commands cmds :repeat 1))
+
+(define-test a-pinned-parallel-case-is-not-reused-for-another-model
+  (let* ((case (par-hand-case 'right-model '((right-op :x 1))
+                              '((right-op :x 0)) '((right-op :x 2))))
+         (other (st::make-parallel-context
+                 (st::make-commands-spec 'left-model) 30 3))
+         (repaired (tc:validate-pinned-value case other)))
+    (of-type st:parallel-case repaired)
+    (is eq 'left-model (st::sequence-model repaired))
+    (is eql 0 (st:sequence-length repaired))
+    ;; The branches are those of the generator that asks.
+    (is equalp '(#() #() #()) (st:parallel-case-branches repaired))
+    (of-type left-model (st:sequence-initial-state repaired))
+    (true (tc:pinned-value-less-p repaired case))
+    (true (st:run-parallel-commands repaired :repeat 1))
+    ;; The original is untouched.
+    (is eq 'right-model (st::sequence-model case))
+    (is eql 3 (st:sequence-length case)))
+  ;; The model is generated, and the shrinker tries the other one with the
+  ;; commands it has: that candidate must not fail on RIGHT-OP.
+  (let* ((*foreign-commands* '())
+         (result (par-check 'par-either-model :seed 3 :cases 300))
+         (minimal (par-minimal-parallel-case result)))
+    (false (tc:result-passed-p result))
+    (is equal '() *foreign-commands*)
+    (is eq 'right-model (st::sequence-model minimal))
+    (is equal '((right-op 3)) (calls minimal))))
+
+(define-test a-pinned-parallel-case-keeps-only-the-commands-its-generator-allows
+  (let* ((case (par-hand-case 'tally '((bump :by 1) peek)
+                              '((bump :by 2) peek) '(peek (bump :by 3))))
+         (only (tc:validate-pinned-value
+                case
+                (st::make-parallel-context
+                 (st::make-commands-spec 'tally :only '(bump)) 30 2)))
+         (except (tc:validate-pinned-value
+                  case
+                  (st::make-parallel-context
+                   (st::make-commands-spec 'tally :except '(bump)) 30 2))))
+    (is equal '(bump bump bump) (command-names only))
+    (is equal '(peek peek peek) (command-names except))
+    (true (par-valid-parallel-case-p only))
+    (true (par-valid-parallel-case-p except))
+    ;; A saved case with a command the generator excludes is stale.
+    (multiple-value-bind (form savedp) (tc:pinned-value-data-form case)
+      (true savedp)
+      (of-type st:parallel-case
+               (tc:load-pinned-value
+                'st:parallel-commands form
+                (st::make-parallel-context
+                 (st::make-commands-spec 'tally) 30 2)))
+      (fail (tc:load-pinned-value
+             'st:parallel-commands form
+             (st::make-parallel-context
+              (st::make-commands-spec 'tally :only '(bump)) 30 2))
+          'tc:stale-entry))))
 
 (define-test the-first-step-of-a-branch-moves-to-the-prefix
   (let* ((case (par-hand-case 'par-tickets '(par-d-take)

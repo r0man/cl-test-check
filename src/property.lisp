@@ -444,7 +444,7 @@ observation.  The backtrace is taken here, at the signalling frame."
     ;; No backtrace for an exhausted stack: printing one needs stack.
     (when (and (or (run-capture-backtrace run) (not (run-deterministic run)))
                (not (typep condition 'stack-exhausted)))
-      (alexandria:when-let ((backtrace (backtrace-string)))
+      (alexandria:when-let ((backtrace (impl:backtrace-string)))
         (setf (observation-backtrace observation)
               (trim-backtrace backtrace))))))
 

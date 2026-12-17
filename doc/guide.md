@@ -2328,6 +2328,14 @@ command function bare reaches the real function:
 
 The mocks check the calls a command makes against what its step expects.
 Three more failures result, each named in the heading and the signature.
+Each report below is the beginning of what the run of 7.3 prints with
+another bug, the same seed included; the times and the address of the
+mock mailer differ from run to run:
+
+```lisp
+(let ((*bug* :no-receipt))   ; or :double-receipt, :wrong-amount
+  (tc:check 'shop-sequential :seed 1 :cases 500))
+```
 
 A call that was expected is not made (`*bug*` is `:no-receipt`):
 
@@ -2394,6 +2402,14 @@ handles the error.
   initargs; the mock signals it with `(error type)`.
 - In a parallel run, answers are served and calls are checked per thread;
   no order of calls between threads is asserted.
+- A callout pattern may mention the result of an earlier command, taken
+  from the state. The step then depends on that command as if the result
+  were one of its arguments: in a parallel case it runs in the same branch
+  or after the prefix that holds the command. The patterns of a branch
+  step are computed for the state of the sequential run, so a pattern
+  that reads state which another branch changes describes only one of
+  the possible orders; keep such state out of the patterns of commands
+  that are meant to run in parallel.
 
 ### 7.7 When to mock and when to fake
 
@@ -2449,21 +2465,29 @@ failure does.
 The files use a data syntax of their own. They are read with `*read-eval*`
 off, and nothing in them is evaluated. A command sequence is written as
 data, too: variables as `(:var n)`, symbols with their packages. This is
-the entry of the circular buffer's first bug, with the three steps `(new
-1)`, `(put q 0)` and `(size q)`:
+the entry of the circular buffer's first bug, saved by the run of
+[4.6](#46-the-first-bug), with the three steps `(new 1)`, `(put q 0)` and
+`(size q)`; a step keeps the number it was generated with:
 
 ```text
-(:entry :case-seed 10820770463232788922 :size 3
+(:entry :case-seed 11904322950028659555 :size 16
  :signature (:falsified (:postcondition test.check.examples.circular-buffer::size))
  :choices ()
  :values (())
- :pins ((test.check.stateful::commands (:commands test.check.examples.circular-buffer::queue ((:step 1 (:command test.check.examples.circular-buffer::new (:n 1)) () #(0)) (:step 3 (:command test.check.examples.circular-buffer::put (:q (:var 1) :x 0)) () #(0)) (:step 4 (:command test.check.examples.circular-buffer::size (:q (:var 1))) () #()))))))
+ :pins ((test.check.stateful::commands (:commands test.check.examples.circular-buffer::queue ((:step 1 (:command test.check.examples.circular-buffer::new (:n 1)) () #(0)) (:step 5 (:command test.check.examples.circular-buffer::put (:q (:var 1) :x 0)) () #(0)) (:step 7 (:command test.check.examples.circular-buffer::size (:q (:var 1))) () #()))))))
 ```
 
 Command arguments and callout answers must consist of numbers, characters,
-strings, symbols, lists and vectors to be saved this way. A case that holds
-anything else is saved as its seed and size only, and is regenerated and
-shrunk again when it is replayed.
+strings, symbols, lists and vectors to be saved this way. Every number can
+be written: a complex one as `#c(1 2)`, and a float that is infinite or
+not a number by a name such as `double-float-positive-infinity` or
+`single-float-nan`. A bit vector is written as `#*0110` and read back as
+one. A case that holds anything else is saved as its seed and size only,
+and is regenerated and shrunk again when it is replayed.
+
+A failure that cannot be saved, because the directory cannot be written
+for instance, is reported all the same; the report then ends with a
+warning, "The failure could not be saved: ...".
 
 The `.report` file holds the text of the last report, to be read by people.
 Nothing is replayed from it. The library writes `.test-check/.gitignore`
@@ -2573,8 +2597,9 @@ If no replay fails, the status is "did not reproduce", and `recheck` shows
 the report that was saved with the failure, since it cannot produce a new
 one. `check` has no `:repeat`: it replays every saved entry once before it
 generates new cases, so it can easily miss a race that is still there.
-This is the dispenser's saved race, rechecked against the locked
-dispenser:
+This is the dispenser's race as the run of
+[6.3](#63-two-properties-from-one-model) saved it, rechecked against the
+locked dispenser with `(let ((*locked* t)) (tc:recheck 'tickets-parallel))`:
 
 ```text
 TICKETS-PARALLEL: 1 saved case
@@ -2582,7 +2607,7 @@ TICKETS-PARALLEL: 1 saved case
 
 The report that was saved with the failure:
 
-  ✗ TICKETS-PARALLEL failed: no valid interleaving; 2 commands, no smaller case found (7 attempts, 1 ms)
+  ✗ TICKETS-PARALLEL failed: no valid interleaving after 10 cases; shrunk 4 → 2 commands (9 attempts, 2 ms)
   
     cmds =
     prefix: (none)
@@ -2659,6 +2684,9 @@ small, stable generators for properties whose saved cases matter.
 | `:read-write` (default) | yes | new failures, updates |
 | `:read-only` | yes | nothing |
 | `:off` | no | nothing |
+
+Under `:off`, `tc:recheck` reads nothing either: it reports "no saved
+cases", whatever the directory holds.
 
 `tc:*database-directory*` is the location, by default `.test-check/`
 relative to `*default-pathname-defaults*`.

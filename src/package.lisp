@@ -39,7 +39,8 @@ portable fallback.")
            #:function-declaimed-inline-p
            #:package-locked-p
            #:stepper-support
-           #:debugger-disabled-p))
+           #:debugger-disabled-p
+           #:backtrace-string))
 
 (defpackage #:test.check
   (:documentation
@@ -61,7 +62,8 @@ Meant to be reached through a package-local nickname such as TC.")
    ;; Pinned values
    #:pin
    #:validate-pinned-value #:shrink-pinned-value #:pinned-value-less-p
-   #:pinned-value-hash #:pinned-value-equal #:print-pinned-value #:pinned-value-data-form
+   #:pinned-value-hash #:pinned-value-equal #:print-pinned-value
+   #:pinned-value-data-form #:plain-data-p
    #:load-pinned-value #:stale-entry #:stale-entry-reason
    #:shrink-choices
    ;; Properties
@@ -109,6 +111,7 @@ Meant to be reached through a package-local nickname such as TC.")
    ;; Reports
    #:report #:reporter #:reporter-stream #:terminal-reporter
    #:report-heading #:report-case #:report-binding #:report-note
+   #:report-label
    #:report-statistics #:report-run-datum #:qualified-name
    ;; Failure database
    #:recheck #:forget #:*database-directory* #:*database-mode*

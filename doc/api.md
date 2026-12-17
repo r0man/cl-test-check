@@ -779,6 +779,16 @@ writes "key: value"; a layer specialises on KEY with an EQL specialiser, and
 writes nothing for a note that its `report-binding` method has already
 rendered.
 
+**`(tc:report-label label)`** — function
+
+The text a report writes for LABEL, the name of a binding or the key of a
+note: "xs" for the symbol XS.
+
+A symbol is written by the printer in lower case and without its package, so
+that one whose name is not all upper case stays what it is: |Foo| is written as
+"|Foo|", not as "foo".  A string is written as it is, and anything else as
+PRIN1 prints it, with its symbols in lower case.
+
 **`(tc:report-statistics statistics reporter)`** — generic function
 
 Write the distribution of the labels and values a run collected with
@@ -1033,6 +1043,20 @@ method uses `prin1`.
 
 Return the data form of the pinned value VALUE and true, or NIL and false when
 VALUE cannot be saved.
+
+The form is what the failure database stores.  It must satisfy
+`plain-data-p`, and `load-pinned-value` must be able to rebuild the value from
+it.  The default method returns a value that already is such data as its own
+form, and refuses anything else.
+
+**`(tc:plain-data-p form)`** — function
+
+True when FORM consists of numbers, characters, strings, symbols with a home
+package, lists and vectors only.  This is the data the failure database can
+write: every number, with the complex ones and the floats that are infinite or
+not a number, and every vector, with the bit vectors.  A method of
+`pinned-value-data-form` can use it to decide whether a part of its value can
+be saved as it is.
 
 **`(tc:load-pinned-value label form context)`** — generic function
 
@@ -1444,6 +1468,17 @@ True when COMMAND may run in STATE.
 **`(st:execute command context)`** — generic function
 
 Run COMMAND against the real system and return its result.
+
+COMMAND is a copy with its arguments resolved, CONTEXT the value ST:*CONTEXT*
+is bound to.  The model state is not available.
+
+The lists, strings, vectors, arrays and hash tables among the arguments are
+fresh copies of what the case holds, so the system may modify them: the case
+that is replayed, shrunk, reported and saved does not change, and neither does
+what the model sees.  Results of earlier steps are passed on as the objects
+they are.  Two commands that were generated with the same list therefore get
+two lists that are EQUAL and not EQ.  This holds in the branches of a parallel
+case as in a sequential run.
 
 **`(st:next-state state command result)`** — generic function
 
@@ -1861,6 +1896,12 @@ too.
 **`(st:variables-of value)`** — function
 
 The numbers of the variables VALUE mentions, ascending and without duplicates.
+
+VALUE is any value ST:RESOLVE descends: a command, a state, an argument plist,
+a step.  Variables inside the arguments of symbolic calls count.  Of a step,
+the variables are those of its command and those of its callouts: a pattern
+computed from the state may mention a result that no argument does, and the
+step needs that result as much.
 
 **`(st:unbound-variables value bound)`** — function
 

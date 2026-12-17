@@ -490,7 +490,20 @@ signal the failure."
   (when (and (eq database :read-write)
              (not (result-database-unusable result))
              (database-active-p (result-property result) database))
-    (save-run result entries :prune prune))
+    ;; A failure that cannot be saved, because a value of it has no
+    ;; data form after all or the directory cannot be written, is still
+    ;; a failure to report.
+    (handler-case (save-run result entries :prune prune)
+      (error (condition)
+        (setf (result-warnings result)
+              (append (result-warnings result)
+                      (list (format nil "~:[The failure database could not ~
+                                           be updated~;The failure could not ~
+                                           be saved~]: ~A"
+                                    (result-failure result)
+                                    (handler-case (princ-to-string condition)
+                                      (error ()
+                                        (type-of condition))))))))))
   (when reporter
     (report result reporter))
   (alexandria:when-let ((failure (result-failure result)))

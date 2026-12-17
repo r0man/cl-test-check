@@ -519,7 +519,8 @@ false.")
 a home package, lists and vectors only.  This is the data the failure
 database can write: every number, with the complex ones and the floats
 that are infinite or not a number, and every vector, with the bit
-vectors."
+vectors.  A method of `pinned-value-data-form` can use it to decide
+whether a part of its value can be saved as it is."
   (typecase form
     ((or number character string) t)
     (symbol (and (symbol-package form) t))
@@ -623,9 +624,9 @@ default method uses `prin1`.")
    "Return the data form of the pinned value VALUE and true, or NIL and
 false when VALUE cannot be saved.
 
-The form is what the failure database stores.  It must consist of
-numbers, characters, strings, symbols, lists and vectors only, and
-`load-pinned-value` must be able to rebuild the value from it.  The
+The form is what the failure database stores.  It must satisfy
+`plain-data-p`, and `load-pinned-value` must be able to rebuild the value
+from it.  The
 default method returns a value that already is such data as its own form,
 and refuses anything else.")
   (:method (value)

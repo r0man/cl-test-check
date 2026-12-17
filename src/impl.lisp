@@ -141,7 +141,7 @@ implementation can recover from it; otherwise the empty type."
   #+ecl 'ext:stack-overflow
   #-(or sbcl ccl ecl) 'nil)
 
-(defun backtrace-string ()
+(defun impl:backtrace-string ()
   "The backtrace of the current thread as a string with one frame per
 line, innermost first, or NIL where the implementation offers none."
   #+sbcl

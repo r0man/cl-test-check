@@ -92,6 +92,28 @@ The default method writes nothing.")
         (print-pinned-value value stream)
         (prin1 value stream))))
 
+(defun report-label (label)
+  "The text a report writes for LABEL, the name of a binding or the key of
+a note: \"xs\" for the symbol XS.
+
+A symbol is written by the printer in lower case and without its package,
+so that one whose name is not all upper case stays what it is: |Foo| is
+written as \"|Foo|\", not as \"foo\".  A string is written as it is, and
+anything else as PRIN1 prints it, with its symbols in lower case."
+  (let ((*print-case* :downcase)
+        (*print-pretty* nil)
+        (*print-readably* nil)
+        (*print-length* 100)
+        (*print-level* 12))
+    (typecase label
+      (string label)
+      ;; A symbol of the same name without a package prints as the name
+      ;; alone, with the escapes the name needs and no prefix.
+      (symbol (let ((*print-gensym* nil)
+                    (*print-escape* t))
+                (prin1-to-string (make-symbol (symbol-name label)))))
+      (t (prin1-to-string label)))))
+
 (defun print-indented (text indent stream)
   "Write TEXT to STREAM with every line indented by INDENT spaces."
   (with-input-from-string (input text)
@@ -186,14 +208,14 @@ count and the shrink summary."
 (defmethod report-binding (name value observation (reporter terminal-reporter))
   (declare (ignore observation))
   (let ((stream (report-stream reporter)))
-    (format stream "~&  ~(~A~) = " name)
+    (format stream "~&  ~A = " (report-label name))
     (print-value value stream)
     (terpri stream)))
 
 (defmethod report-note (key value observation (reporter terminal-reporter))
   (declare (ignore observation))
   (let ((stream (report-stream reporter)))
-    (format stream "~&  ~(~A~): " key)
+    (format stream "~&  ~A: " (report-label key))
     (print-value value stream)
     (terpri stream)))
 

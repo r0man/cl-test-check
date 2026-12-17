@@ -58,6 +58,78 @@
         (is equal '(:fails) (tc:result-entry-statuses result))
         (is equal '((width 0 5)) (calls (minimal-sequence result)))))))
 
+;;; Arguments that only the data syntax of the core can write
+
+(st:defmodel oddities ()
+  ((fed :initform 0)))
+
+(defvar *oddities-fed* '()
+  "What the system of ODDITIES was fed, latest first.")
+
+(defun oddity-values ()
+  "A complex number, an infinite float where the Lisp has one, and a bit
+vector."
+  (list #c(1 2)
+        (or (tc::special-float 'double-float :positive-infinity) 1d300)
+        #*0110))
+
+(st:defcommand feed (oddities)
+    ((z (gen:return (first (oddity-values))))
+     (f (gen:return (second (oddity-values))))
+     (bits (gen:return (copy-seq (third (oddity-values))))))
+  (:run (push (list z f bits) *oddities-fed*)
+        :fed)
+  (:next :fed (1+ fed))
+  ;; The system takes one feeding and no more.
+  (:post (tc:is (< fed 1))))
+
+(tc:defproperty oddities-sequential ((cmds (st:commands 'oddities)))
+  (st:run-commands cmds))
+
+(tc:defproperty oddities-parallel ((cmds (st:parallel-commands 'oddities)))
+  (st:run-parallel-commands cmds :repeat 1))
+
+(define-test a-case-with-complex-infinite-and-bit-vector-arguments-replays
+  (dolist (property '(oddities-sequential oddities-parallel))
+    (with-temporary-database ()
+      (let* ((first-run (database-check property :seed 1 :cases 300))
+             (minimal (calls (minimal-sequence first-run)))
+             (signature (tc:failure-signature (tc:result-failure first-run))))
+        (false (tc:result-passed-p first-run))
+        (is equalp (list (cons 'feed (oddity-values))
+                         (cons 'feed (oddity-values)))
+            minimal)
+        ;; The entry holds the case, with every argument in the data syntax.
+        (let ((text (entry-file-text)))
+          (true (contains-p (if (eq property 'oddities-parallel)
+                                ":PARALLEL-COMMANDS"
+                                ":COMMANDS")
+                            text))
+          (true (contains-p "#C(1 2)" text))
+          (true (contains-p "#*0110" text))
+          (when (tc::special-float 'double-float :positive-infinity)
+            (true (contains-p "DOUBLE-FLOAT-POSITIVE-INFINITY" text))))
+        ;; RECHECK replays it: the same failure with the same arguments,
+        ;; of the types they had.
+        (let* ((*oddities-fed* '())
+               (result (database-recheck property)))
+          (is equal '(:fails) (tc:result-entry-statuses result))
+          (is equal signature
+              (tc:failure-signature (tc:result-failure result)))
+          (is equalp minimal (calls (minimal-sequence result)))
+          (true *oddities-fed*)
+          (true (every (lambda (fed)
+                         (destructuring-bind (z f bits) fed
+                           (and (eql z #c(1 2))
+                                (eql f (second (oddity-values)))
+                                (typep bits 'simple-bit-vector)
+                                (equal bits #*0110))))
+                       *oddities-fed*)))
+        ;; So does the next run, before it generates anything.
+        (let ((result (database-check property :seed 99)))
+          (is equal '(:fails) (tc:result-entry-statuses result))
+          (is eql 0 (tc:result-cases result)))))))
+
 (define-test a-case-from-a-generated-initial-state-replays
   ;; SETUP builds the real tally from the initial state (D23), which comes
   ;; from a value the property generated before the commands.

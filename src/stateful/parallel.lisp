@@ -188,7 +188,7 @@ enough.  Return the branches as a list of lists."
         (remaining (length tail)))
     (dolist (step tail)
       (let* ((owners (remove-duplicates
-                      (loop for id in (variables-of (step-command step))
+                      (loop for id in (variables-of step)
                             for index = (gethash id owner)
                             when index collect index)))
              (empty (loop for index below branch-count
@@ -321,13 +321,27 @@ the branches, hence the limits."
 ;;; Validation
 ;;; ------------------------------------------------------------------
 
-(defun validate-parallel-case (case spec)
+(defun validate-parallel-case (case spec &optional branch-count)
   "CASE as a valid case of SPEC; see `validate-fit-parallel-case`.  A case
 that carries a fault of the model is kept as it is: it fails its
-sequential run, which reports the fault."
-  (if (sequence-fault case)
-      case
-      (validate-fit-parallel-case case spec)))
+sequential run, which reports the fault.
+
+A case that was generated for another model than that of SPEC, as happens
+when the model is itself generated and a replay chose another one, becomes
+the simplest case of SPEC's model: no step, and BRANCH-COUNT empty
+branches, by default as many as CASE has.  See `validate-sequence`."
+  (cond ((eq spec (sequence-validated case))
+         case)
+        ((not (eq (commands-spec-model spec) (sequence-model case)))
+         (make-parallel-case spec (sequence-size case) '()
+                             (make-list (or branch-count
+                                            (length (parallel-case-branches
+                                                     case))))
+                             :validated t))
+        ((sequence-fault case)
+         case)
+        (t
+         (validate-fit-parallel-case case spec))))
 
 (defun validate-fit-parallel-case (case spec)
   "CASE as a valid case of SPEC (5.7): the prefix is validated as a
@@ -341,24 +355,53 @@ order."
       (let ((initial (commands-spec-initial-state spec))
             (prefix (parallel-case-prefix case))
             (branches (parallel-case-branches case))
-            (changedp nil))
+            (changedp nil)
+            (old (sequence-spec case)))
+        ;; Another generator of the same model may exclude commands.
+        (unless (or (eq spec old)
+                    (and (equal (commands-spec-only spec)
+                                (commands-spec-only old))
+                         (equal (commands-spec-except spec)
+                                (commands-spec-except old))))
+          (flet ((fitting (steps)
+                   (let ((kept (remove-if-not
+                                (lambda (step)
+                                  (spec-allows-command-p
+                                   spec (command-name (step-command step))))
+                                steps)))
+                     (unless (= (length kept) (length steps))
+                       (setf changedp t))
+                     kept)))
+            (setf prefix (fitting prefix)
+                  branches (mapcar #'fitting branches))))
         ;; A step that the repair moved is a prefix step from then on, and
         ;; the whole prefix is validated again with it, from the initial
         ;; state: that computes its callouts as for any prefix step, and
         ;; it sees the variables the steps before it bind.  Every round
         ;; but the last takes steps out of the branches, so this ends.
+        ;;
+        ;; The callouts of the branch steps are computed again before the
+        ;; repair looks at the branches: a pattern may mention a result
+        ;; that no argument does, which the step then depends on, and one
+        ;; computed for an earlier shape of the case would name a result
+        ;; that the step no longer needs, or that is gone.  A round that
+        ;; drops a step changes the states the callouts come from, so
+        ;; that too is followed by another round.
         (loop
           (multiple-value-bind (kept prefix-changed-p state)
               (validate-steps initial prefix)
-            (multiple-value-bind (new-prefix new-branches after moved dropped)
-                (repair-interleavings state kept branches)
-              (declare (ignore after))
-              (when (or prefix-changed-p moved dropped)
-                (setf changedp t))
-              (setf prefix new-prefix
-                    branches new-branches)
-              (unless moved
-                (return)))))
+            (multiple-value-bind (current callouts-changed-p)
+                (branches-with-current-callouts state kept branches)
+              (multiple-value-bind (new-prefix new-branches after moved
+                                    dropped)
+                  (repair-interleavings state kept current)
+                (declare (ignore after))
+                (when (or prefix-changed-p callouts-changed-p moved dropped)
+                  (setf changedp t))
+                (setf prefix new-prefix
+                      branches new-branches)
+                (unless (or moved dropped)
+                  (return))))))
         (cond ((and (not changedp)
                     (eq spec (sequence-spec case))
                     (state-equal (sequence-initial-state case) initial))
@@ -373,6 +416,39 @@ order."
                  (reduce #'symbolic-next-state prefix :initial-value initial)
                  branches)
                 :validated t))))))
+
+(defun branches-with-current-callouts (state prefix branches)
+  "BRANCHES, sequences of steps that may not be valid yet, with the
+callouts computed again for every step that the sequential run of the
+tail reaches, as `validate-steps` computes them for a sequence: STATE,
+the state after PREFIX, is threaded through the branch steps by variable
+number, and a step that uses a variable no step before it binds, or whose
+precondition is false there, is passed over as it is; the repair deals
+with it.  Return the branches as lists of steps, and true when a step
+changed."
+  (let ((bound (make-hash-table :test 'eql))
+        (fresh (make-hash-table :test 'eq))
+        (changedp nil))
+    (map nil (lambda (step) (setf (gethash (step-id step) bound) t)) prefix)
+    (without-context
+      (dolist (step (tail-steps branches))
+        (let ((command (step-command step)))
+          (unless (or (uses-unbound-variable-p command bound)
+                      (not (symbolic-precondition state command)))
+            (let ((callouts (validated-callouts state command
+                                                (step-callouts step))))
+              (unless (eq callouts (step-callouts step))
+                (setf changedp t
+                      step (setf (gethash step fresh)
+                                 (step-with-callouts step callouts)))))
+            (setf (gethash (step-id step) bound) t
+                  state (symbolic-next-state state step))))))
+    (values (map 'list
+                 (lambda (branch)
+                   (map 'list (lambda (step) (gethash step fresh step))
+                        branch))
+                 branches)
+            changedp)))
 
 (defun branches-with-fresh-callouts (state branches)
   "BRANCHES, lists of steps, with the callouts of every step computed
@@ -392,7 +468,9 @@ by variable number, in which the step was generated."
 
 (defmethod tc:validate-pinned-value ((value parallel-case)
                                      (context draw-context))
-  (validate-parallel-case value (draw-context-spec context)))
+  (validate-parallel-case value (draw-context-spec context)
+                          (and (parallel-context-p context)
+                               (parallel-context-branches context))))
 
 ;;; ------------------------------------------------------------------
 ;;; Order, hash, data form
@@ -461,9 +539,10 @@ by variable number, in which the step was generated."
                               ((or malformed-data-form invalid-command) ()
                                 (stale)))))
                  (dolist (step steps steps)
-                   ;; A command that is no longer registered for the model.
-                   (unless (registered-weight (commands-spec-prototype spec)
-                                              (step-command step))
+                   ;; A command that is no longer registered for the
+                   ;; model, or that this generator excludes.
+                   (unless (spec-allows-command-p
+                            spec (command-name (step-command step)))
                      (stale))))))
         (let ((prefix (steps (third form)))
               (branches (mapcar #'steps (fourth form))))
@@ -971,17 +1050,22 @@ command, and the barrier, if it has not opened, never will."
       (setf (gate-signal gate) :abort))))
 
 (defun branch-command (step environment)
-  "The command of STEP for `st:execute`: its arguments resolved against
-ENVIRONMENT, and a command of its own even when nothing was symbolic, as
-in a sequential run.  A function named in `st:call` belongs to the model;
-when it signals, that is a specification error."
-  (let ((resolved (call-with-specification-errors
-                   (lambda () (resolve (step-command step) environment))
-                   :phase :dynamic :operation 'resolve
-                   :command (step-command step))))
-    (if (eq resolved (step-command step))
-        (copy-command resolved)
-        resolved)))
+  "The command of STEP for `st:execute` and, as the second value, the
+command for the model: both have the arguments resolved against
+ENVIRONMENT.  The first is a command of its own whose arguments are fresh
+copies, as in a sequential run (see `command-for-execution`): what the
+code under test does to an argument reaches neither the stored case nor
+the command that the interleaving check and the report read.  A function
+named in `st:call` belongs to the model; when it signals, that is a
+specification error."
+  (let ((symbolic (step-command step)))
+    (call-with-specification-errors
+     (lambda ()
+       (let ((resolved (resolve symbolic environment)))
+         (values (command-for-execution symbolic resolved environment)
+                 resolved)))
+     :phase :dynamic :operation 'resolve
+     :command symbolic)))
 
 (defun prepare-branch (worker)
   "What WORKER's thread does before it reaches the barrier, so that
@@ -1008,7 +1092,8 @@ the branches one after another, and no race would ever show."
                 (lambda () worker))
           (worker-first-command worker)
           (and (plusp (length steps))
-               (branch-command (svref steps 0) environment)))))
+               (multiple-value-list
+                (branch-command (svref steps 0) environment))))))
 
 (defun run-branch (worker gate context package)
   "Run the steps of WORKER's branch: resolve the arguments from the
@@ -1024,9 +1109,12 @@ nothing on a context that is being cleaned up."
           do (when (gate-cancelled gate)
                (return))
              (jitter-pause jitter)
-             (let ((command (if firstp
-                                (worker-first-command worker)
-                                (branch-command step environment))))
+             ;; EXECUTED goes to the system, COMMAND to the callouts,
+             ;; the interleaving check and the report.
+             (multiple-value-bind (executed command)
+                 (if firstp
+                     (values-list (worker-first-command worker))
+                     (branch-command step environment))
                (when (gate-cancelled gate)
                  (return))
                (setf (worker-current worker) step)
@@ -1036,7 +1124,7 @@ nothing on a context that is being cleaned up."
                       (step-callouts step) command environment
                       (lambda ()
                         (call-catching
-                         (lambda () (execute command context)))))
+                         (lambda () (execute executed context)))))
                    (let ((seconds (/ (- (get-internal-real-time) start)
                                      internal-time-units-per-second)))
                      (environment-bind environment (step-var step) result)
@@ -1067,7 +1155,7 @@ backtrace of the place that signalled it."
                     (lambda (condition)
                       (setf (worker-condition worker) condition
                             (worker-backtrace worker)
-                            (ignore-errors (tc::backtrace-string)))
+                            (ignore-errors (test.check.impl:backtrace-string)))
                       (return-from worker))))
                (call-in-worker
                 context
@@ -1880,7 +1968,7 @@ often, says so."
                               (reporter tc:terminal-reporter))
   (let ((stream (reporter-output reporter))
         (execution (tc:observation-note observation value)))
-    (format stream "~&  ~(~A~) =~%" name)
+    (format stream "~&  ~A =~%" (tc:report-label name))
     (write-parallel-report value execution stream)
     (when execution
       (push value *rendered-sequences*))))

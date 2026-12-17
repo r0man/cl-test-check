@@ -34,12 +34,6 @@
 ;;; The form of a case
 ;;; ------------------------------------------------------------------
 
-(defun step-variables (step)
-  "The numbers of the variables STEP mentions: in the arguments of its
-command and in the patterns and answers of its callouts."
-  (union (variables-of (step-command step))
-         (variables-of (step-callouts step))))
-
 (defun step-variable-names (steps)
   "Decide how the steps of a case are printed.  Return a hash table from
 variable number to the symbol that names the result of that step, for the
@@ -55,7 +49,7 @@ V and its number."
         (bindings 0))
     (loop for step across steps
           for index from 0
-          do (dolist (id (step-variables step))
+          do (dolist (id (variables-of step))
                (let ((position (position id steps
                                          :key (lambda (step)
                                                 (var-id (step-var step))))))
@@ -215,7 +209,7 @@ Comments aside, the text reads as one form, and with commands defined by
                 for entry = (entry-of step)
                 do (unless (loop for later across (subseq steps (1+ index))
                                  thereis (member (var-id (step-var step))
-                                                 (step-variables later)))
+                                                 (variables-of later)))
                      (push name ignorable))
                    (line (format nil "~:[       ~;(let* (~](~S ~S)~:[~;)~]"
                                  (zerop index) name
@@ -364,7 +358,7 @@ check."
                               (reporter tc:terminal-reporter))
   (let ((stream (reporter-output reporter))
         (trace (tc:observation-note observation value)))
-    (format stream "~&  ~(~A~) =~%" name)
+    (format stream "~&  ~A =~%" (tc:report-label name))
     (write-sequence-report value trace stream)
     (when trace
       (push value *rendered-sequences*))))

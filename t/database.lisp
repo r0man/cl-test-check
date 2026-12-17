@@ -99,6 +99,36 @@ bug present, and a fresh database."
     (true (tc:result-passed-p (check-saved)))
     (false (probe-file tc:*database-directory*))))
 
+(define-test a-failure-that-cannot-be-saved-is-still-reported
+  :parent database
+  ;; The database directory lies below a regular file and cannot be made.
+  (with-saved-property ()
+    (ensure-directories-exist tc:*database-directory*)
+    (let ((blocker (merge-pathnames "blocker" tc:*database-directory*)))
+      (alexandria:write-string-into-file "not a directory" blocker)
+      (let* ((tc:*database-directory*
+               (uiop:ensure-directory-pathname
+                (format nil "~Ablocker/database/"
+                        (namestring tc:*database-directory*))))
+             (result nil)
+             (text (with-output-to-string (stream)
+                     (setf result
+                           (tc:check 'saved
+                                     :seed 1
+                                     :reporter (make-instance
+                                                'tc:terminal-reporter
+                                                :stream stream))))))
+        (false (tc:result-passed-p result))
+        (p:is = 1 (count-if (lambda (warning)
+                              (contains-p "The failure could not be saved: "
+                                          warning))
+                            (tc:result-warnings result)))
+        ;; The report is whole: the failure, then the warning.
+        (true (contains-p "x = 10" text))
+        (true (contains-p "The failure could not be saved: " text))
+        (p:is equal "not a directory"
+              (uiop:read-file-string blocker))))))
+
 (define-test read-only-replays-and-writes-nothing
   :parent database
   (with-saved-property ()

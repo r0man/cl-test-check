@@ -104,7 +104,7 @@ step is fine."
           for index from 0
           do (let ((own '()))
                (loop for step across branch
-                     do (dolist (id (variables-of (step-command step)))
+                     do (dolist (id (variables-of step))
                           (unless (or (gethash id prefix-ids)
                                       (member id own))
                             (let ((other (gethash id owner)))

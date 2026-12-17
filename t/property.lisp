@@ -323,6 +323,28 @@
               8))
     (true (contains-p "double: 8" (report-text result)))))
 
+(define-test a-report-writes-names-and-keys-as-they-are
+  :parent properties
+  ;; Symbols in lower case through the printer; nothing else is case
+  ;; converted.
+  (p:is equal "xs" (tc:report-label 'xs))
+  (p:is equal "trace" (tc:report-label :trace))
+  (p:is equal "|Foo|" (tc:report-label '|Foo|))
+  (p:is equal "|two words|" (tc:report-label '#:|two words|))
+  (p:is equal "Request ID" (tc:report-label "Request ID"))
+  (p:is equal "(:step \"A\" 2)" (tc:report-label '(:step "A" 2)))
+  (p:is equal "7" (tc:report-label 7))
+  (let ((text (report-text
+               (quiet-check (tc:for-all ((|Mixed| (gen:integer)))
+                              (tc:observe "Request ID" (* 2 |Mixed|))
+                              (tc:observe '(:step "A") :here)
+                              (tc:observe :plain t)
+                              (tc:is (< |Mixed| 4)))))))
+    (true (contains-p "  |Mixed| = 4" text))
+    (true (contains-p "  Request ID: 8" text))
+    (true (contains-p "  (:step \"A\"): :HERE" text))
+    (true (contains-p "  plain: T" text))))
+
 (defmethod tc:report-run-datum ((key (eql :commands)) value result
                                 (reporter tc:terminal-reporter))
   (format (tc:reporter-stream reporter) "~&<~D commands in ~D cases>~%"

@@ -547,9 +547,16 @@ values are resolved."
 duplicates.
 
 VALUE is any value ST:RESOLVE descends: a command, a state, an argument
-plist, a step.  Variables inside the arguments of symbolic calls count."
+plist, a step.  Variables inside the arguments of symbolic calls count.
+Of a step, the variables are those of its command and those of its
+callouts: a pattern computed from the state may mention a result that no
+argument does, and the step needs that result as much."
   (let ((collector (make-variable-collector)))
-    (resolve (if (step-p value) (step-command value) value) collector)
+    (cond ((step-p value)
+           (resolve (step-command value) collector)
+           (resolve (step-callouts value) collector))
+          (t
+           (resolve value collector)))
     (sort (loop for id being the hash-keys of (variable-collector-ids
                                                collector)
                 collect id)
@@ -679,7 +686,7 @@ core decides, with its own predicate, so that this layer accepts nothing
 the core cannot write.  Of the specialised vectors only strings and bit
 vectors pass, the ones that are read back as what they were."
   (and (or (not (arrayp value)) (stringp value) (bit-vector-p value))
-       (tc::plain-data-p value)))
+       (tc:plain-data-p value)))
 
 (defun literal-p (value)
   "True when VALUE holds no symbolic value and can be written verbatim.

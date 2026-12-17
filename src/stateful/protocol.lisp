@@ -618,7 +618,8 @@ fresh copies of what the case holds, so the system may modify them: the
 case that is replayed, shrunk, reported and saved does not change, and
 neither does what the model sees.  Results of earlier steps are passed on
 as the objects they are.  Two commands that were generated with the same
-list therefore get two lists that are EQUAL and not EQ.")
+list therefore get two lists that are EQUAL and not EQ.  This holds in the
+branches of a parallel case as in a sequential run.")
   (:method ((command command) context)
     (declare (ignore context))
     (specification-error
