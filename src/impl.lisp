@@ -182,14 +182,124 @@ timeout stays cooperative there."
 (defun replace-file (source target)
   "Rename the file SOURCE to TARGET, replacing TARGET if it exists, in
 one step where the file system allows it."
-  #+(or sbcl ccl ecl) (rename-file source target)
+  ;; SBCL renames with rename(2), which replaces the target.  CCL and ECL
+  ;; signal an error for a target that exists unless they are told what
+  ;; to do with it; these are the arguments UIOP gives them.
+  #+sbcl (rename-file source target)
+  #+ccl (rename-file source target :if-exists :rename-and-delete)
+  #+ecl (rename-file source target :if-exists t)
   #-(or sbcl ccl ecl)
   (progn
     (when (probe-file target)
       (delete-file target))
     (rename-file source target)))
 
+;;; Floats that are not finite
+;;;
+;;; The standard has no syntax and no predicates for the infinities and
+;;; the NaNs, so the data syntax of the failure database names them, and
+;;; these functions tell them apart and make them.
+
+(defun float-format-name (float)
+  "The name of the float format of FLOAT: SINGLE-FLOAT, DOUBLE-FLOAT,
+SHORT-FLOAT or LONG-FLOAT.  Where two formats are the same, the first of
+these that fits is the name."
+  (cond ((typep float 'single-float) 'single-float)
+        ((typep float 'double-float) 'double-float)
+        ((typep float 'short-float) 'short-float)
+        (t 'long-float)))
+
+(defun float-kind (float)
+  "What FLOAT is: :FINITE, :POSITIVE-INFINITY, :NEGATIVE-INFINITY or
+:NAN."
+  #+sbcl
+  (cond ((sb-ext:float-nan-p float) :nan)
+        ((sb-ext:float-infinity-p float)
+         (if (plusp float) :positive-infinity :negative-infinity))
+        (t :finite))
+  #-sbcl
+  ;; A NaN is the one float that differs from itself, and an infinity the
+  ;; one beyond the largest finite float.  Where a comparison with a NaN
+  ;; traps instead of being false, the trap says the same.
+  (handler-case
+      (let ((largest (ecase (float-format-name float)
+                       (single-float most-positive-single-float)
+                       (double-float most-positive-double-float)
+                       (short-float most-positive-short-float)
+                       (long-float most-positive-long-float))))
+        (cond ((/= float float) :nan)
+              ((> float largest) :positive-infinity)
+              ((< float (- largest)) :negative-infinity)
+              (t :finite)))
+    (arithmetic-error () :nan)))
+
+(defun special-float (format kind)
+  "The float of the format named FORMAT (see `float-format-name`) that
+is KIND: :POSITIVE-INFINITY, :NEGATIVE-INFINITY or :NAN.  NIL where the
+implementation has no such float or will not make it.  Which NaN it is,
+of the many there are, is not specified."
+  #+sbcl
+  (ecase format
+    ((single-float short-float)
+     (ecase kind
+       (:positive-infinity sb-ext:single-float-positive-infinity)
+       (:negative-infinity sb-ext:single-float-negative-infinity)
+       (:nan (sb-kernel:make-single-float #x7FC00000))))
+    ((double-float long-float)
+     (ecase kind
+       (:positive-infinity sb-ext:double-float-positive-infinity)
+       (:negative-infinity sb-ext:double-float-negative-infinity)
+       (:nan (sb-kernel:make-double-float #x7FF80000 0)))))
+  #-sbcl
+  ;; Arithmetic that overflows yields the float where traps are off, and
+  ;; an error, hence NIL, where they are on.
+  (let* ((largest (ecase format
+                    (single-float most-positive-single-float)
+                    (double-float most-positive-double-float)
+                    (short-float most-positive-short-float)
+                    (long-float most-positive-long-float)))
+         (infinity (ignore-errors (* largest 2)))
+         (float (and infinity
+                     (ignore-errors
+                      (ecase kind
+                        (:positive-infinity infinity)
+                        (:negative-infinity (- infinity))
+                        (:nan (- infinity infinity)))))))
+    (and (floatp float)
+         (eq kind (float-kind float))
+         float)))
+
+;;; Macros
+
+(defun expand-all-macros (form &optional environment)
+  "FORM with every macro and symbol macro in it expanded in ENVIRONMENT,
+and true; or FORM as it is and false, where the implementation has no
+code walker or the walker cannot make sense of FORM.  The expansion is
+for looking at, not for compiling: warnings on the way are muffled."
+  #+sbcl
+  (handler-case
+      (handler-bind ((warning #'muffle-warning))
+        (values (sb-walker:macroexpand-all form environment) t))
+    (error () (values form nil)))
+  #-sbcl
+  (progn
+    (check-type environment t)
+    (values form nil)))
+
 ;;; Heap measurements, for the library's own performance tests
+
+(defmacro compiler-policy-restricted-p ()
+  "Expand to true when, at the time of the expansion, the compiler is
+kept from optimising as the code asks, as it is on SBCL after
+SB-EXT:RESTRICT-COMPILER-POLICY.  Code compiled then may allocate where it
+would not otherwise.  False where the implementation cannot tell."
+  #+sbcl (and (sb-ext:restrict-compiler-policy) t)
+  #-sbcl nil)
+
+(defun compiled-under-restricted-policy-p ()
+  "True when this system was compiled while the compiler policy was
+restricted; see `compiler-policy-restricted-p`."
+  (compiler-policy-restricted-p))
 
 (defun bytes-consed ()
   "The number of bytes allocated so far, or NIL when it is unknown."

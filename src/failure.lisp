@@ -47,10 +47,12 @@ were evaluated (at most 16), and ASSERTION-COUNT the number of assertions
 evaluated.  CONDITION is the condition the body signalled, if any, and
 BACKTRACE its backtrace as a string when one was captured.  RESULT is the
 value the body returned, when it returned.  VALUES holds the generated
-values of the property's bindings in order.  NOTES is a property list of
-what the body recorded with `observe`.  SECONDS is how long the attempt
-took.  SIGNATURE is the failure signature, or NIL for an attempt that
-passed."
+values of the property's bindings in order; in the observations of a
+failure they are generated again from the case, so that they are as the
+generators made them even when the body changed them.  NOTES is a property
+list of what the body recorded with `observe`.  SECONDS is how long the
+attempt took.  SIGNATURE is the failure signature, or NIL for an attempt
+that passed."
   (failures '() :type list)
   (assertion-count 0 :type fixnum)
   (condition nil)
@@ -81,7 +83,9 @@ captured."
   "The value the body returned; NIL when it did not return."
   observation-values
   "The generated values of the property's bindings, a simple vector in
-binding order."
+binding order.  In the observations of a failure they are as the
+generators made them, whatever the body did to the values it was given;
+only a pinned value is the object the body saw."
   observation-notes
   "What the body recorded with `observe`, a property list."
   observation-seconds

@@ -32,6 +32,35 @@
                    :cases 60)
           "~S" type)))
 
+(define-test rational-types-never-reject
+  :parent types
+  ;; A draw yields a value of the type at every size, the smallest
+  ;; included, where only the simplest values are to be had; a generator
+  ;; that filtered them would reject the case.
+  (dolist (type '(ratio (rational (0) 1) (rational 0 (1)) (rational (0) (1))
+                  (rational (0)) (rational * (0)) (rational 1/2)
+                  (rational * 1/2) (rational (1/3) (1/2)) (rational 2 2)
+                  rational))
+    (let ((generator (gen:of-type type))
+          (source (tc::make-source))
+          (problems '()))
+      (dolist (size '(0 1 2 30))
+        (dotimes (seed 200)
+          (tc::reset-source source)
+          (tc::seed-rng (tc::source-rng source) seed)
+          (multiple-value-bind (value status)
+              (tc::call-with-case-exits
+               (lambda () (gen:draw generator source size)))
+            (unless (and (eq status :ok) (typep value type))
+              (push (list size seed status value) problems)))))
+      (false problems "~S" type)
+      (true (typep (simplest generator 0) type) "~S" type)))
+  (p:is = 10 (length (gen:sample (gen:of-type 'ratio))))
+  (p:is = 1/2 (simplest (gen:of-type 'ratio)))
+  ;; A type that has no member is refused.
+  (p:fail (gen:of-type '(rational (1) 1)))
+  (p:fail (gen:of-type '(rational 2 1))))
+
 (define-test of-type-shrinks-like-its-generator
   :parent types
   (p:is = 0 (simplest (gen:of-type '(integer -5 5))))

@@ -72,6 +72,19 @@ quiet unless they say otherwise."
     (p:is eq (p:find-test 'fixtures::group) (p:parent test)))
   (p:is eq :passed (p:status (run-fixture 'fixtures::group))))
 
+(define-test a-documentation-string-may-precede-the-test-options
+  ;; The options after the string still go to Parachute, and the string
+  ;; and the property options to the property.
+  (let ((test (p:find-test 'fixtures::documented-child-property))
+        (property (tc:find-property 'fixtures::documented-child-property)))
+    (p:is eq (p:find-test 'fixtures::group) (p:parent test))
+    (p:is equal "A documentation string before the options of the test."
+          (tc::property-documentation property))
+    (setf fixtures::*runs* 0)
+    (p:is eq :passed
+          (p:status (run-fixture 'fixtures::documented-child-property)))
+    (p:is = 6 fixtures::*runs*)))
+
 (define-test check-property-works-inside-an-existing-test
   (let* ((report (run-fixture 'fixtures::inside-an-existing-test))
          (results (property-results report)))

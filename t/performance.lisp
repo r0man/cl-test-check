@@ -25,6 +25,28 @@ performance-tests.lisp measures in the same way.)"
                         ,@body
                         (- (tc::bytes-consed) ,before))))))
 
+(defun allocation-exact-p ()
+  "True when a test may demand that code allocates nothing at all: the
+library and this suite were both compiled under a compiler policy that
+nothing restricts.  Under a restricted policy, as after
+SB-EXT:RESTRICT-COMPILER-POLICY with a high SAFETY or DEBUG, the compiler
+boxes numbers that it otherwise keeps in registers."
+  (not (or (tc::compiled-under-restricted-policy-p)
+           (tc::compiler-policy-restricted-p))))
+
+(defmacro with-exact-allocation (&body tests)
+  "Evaluate TESTS, which demand that code allocates nothing at all or
+stays within a bound that was measured under the default compiler policy.
+Where that cannot be expected (see `allocation-exact-p`) the tests run all
+the same, and Parachute reports them as skipped instead of failed."
+  (let ((thunk (gensym "THUNK")))
+    `(flet ((,thunk () ,@tests))
+       (if (allocation-exact-p)
+           (,thunk)
+           (p:skip "The compiler policy is restricted, so the allocation ~
+                    is not what was measured."
+             (,thunk))))))
+
 #+sbcl
 (define-test the-generator-conses-nothing
   :parent performance
@@ -32,12 +54,14 @@ performance-tests.lisp measures in the same way.)"
         (sum 0))
     (declare (type fixnum sum))
     (tc::seed-rng rng 1)
-    (p:is = 0 (bytes-consed-by
-                (dotimes (i 100000)
-                  (setf sum (logxor sum (tc::rng-below rng 1000))))))
-    (p:is = 0 (bytes-consed-by
-                (dotimes (i 100000)
-                  (setf sum (logxor sum (logand (tc::rng-next rng) 1023))))))))
+    (with-exact-allocation
+      (p:is = 0 (bytes-consed-by
+                  (dotimes (i 100000)
+                    (setf sum (logxor sum (tc::rng-below rng 1000))))))
+      (p:is = 0 (bytes-consed-by
+                  (dotimes (i 100000)
+                    (setf sum (logxor sum
+                                      (logand (tc::rng-next rng) 1023)))))))))
 
 #+sbcl
 (define-test drawing-integers-conses-nothing
@@ -57,13 +81,14 @@ performance-tests.lisp measures in the same way.)"
       (tc::reset-source source)
       (dotimes (i 20000)
         (gen:draw generator source 100)))
-    (dolist (generator generators)
-      (p:is = 0 (bytes-consed-by
-                  (dotimes (round 10)
-                    (tc::reset-source source)
-                    (dotimes (i 10000)
-                      (when (eql 0 (gen:draw generator source 100))
-                        (incf sink)))))))))
+    (with-exact-allocation
+      (dolist (generator generators)
+        (p:is = 0 (bytes-consed-by
+                    (dotimes (round 10)
+                      (tc::reset-source source)
+                      (dotimes (i 10000)
+                        (when (eql 0 (gen:draw generator source 100))
+                          (incf sink))))))))))
 
 #+sbcl
 (define-test running-a-case-conses-nothing
@@ -81,7 +106,8 @@ performance-tests.lisp measures in the same way.)"
                (unless (eq :pass (tc::run-case run 100))
                  (error "The case failed.")))))
       (cases 1000)
-      (p:is = 0 (bytes-consed-by (cases 10000))))))
+      (with-exact-allocation
+        (p:is = 0 (bytes-consed-by (cases 10000)))))))
 
 (define-test cases-per-second-for-a-trivial-property
   :parent performance

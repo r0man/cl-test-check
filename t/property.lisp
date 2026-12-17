@@ -572,6 +572,85 @@
   :parent properties
   (p:fail (tc:current-case-seed) 'simple-error))
 
+(define-test the-size-needs-a-running-case
+  :parent properties
+  ;; Outside a run there is no size, and the error says so.
+  (p:fail (tc:current-size) 'simple-error)
+  (true (contains-p "No case is running"
+                    (handler-case (tc:current-size)
+                      (error (condition) (princ-to-string condition))))))
+
+(define-test a-nil-seed-is-a-fresh-seed
+  :parent properties
+  (let ((result (quiet-check 'reverse-involutive :cases 5 :seed nil)))
+    (true (tc:result-passed-p result))
+    (true (typep (tc:result-seed result) '(unsigned-byte 64)))))
+
+(define-test a-case-left-early-is-no-longer-running
+  :parent properties
+  ;; A body that leaves through `check` ends its case all the same: a
+  ;; false assertion made afterwards, outside every case, is in no thread
+  ;; that lost its scope, and warns of nothing.
+  (p:is eql 3
+        (catch 'out
+          (quiet-check (tc:for-all ((x (gen:return 3)))
+                         (throw 'out x)))))
+  (false tc::*case-running*)
+  (p:is eq :quiet
+        (handler-case (progn (tc:is (= 1 2)) :quiet)
+          (warning () :warned))))
+
+;;; The values of a failure are those the generators made
+
+(tc:defproperty sorting-in-place ((xs (gen:list (gen:integer))))
+  "Fails for a list of two different numbers, after it has sorted the
+list it was given in place."
+  (let ((sorted (sort xs #'>)))
+    (tc:is (or (null (rest sorted))
+               (= (first sorted) (second sorted))))))
+
+(define-test a-failure-shows-the-values-as-they-were-generated
+  :parent properties
+  (let* ((result (quiet-check 'sorting-in-place :seed 1))
+         (failure (tc:result-failure result))
+         (original (svref (tc:observation-values
+                           (tc:failure-original-observation failure))
+                          0)))
+    ;; The body sorted (0 1) into (1 0); the report shows what it got.
+    (p:is equal '((0 1)) (minimal-values result))
+    (true (contains-p "xs = (0 1)" (report-text result)))
+    ;; The first failing case is shown as it was generated as well.
+    (p:is equal original
+          (first (tc:replay-generator
+                  (gen:tuple (gen:list (gen:integer)))
+                  (tc:test-case-choices (tc:failure-original-case failure))
+                  (tc:failure-size failure)))))
+  ;; A vector that the body fills, and a second binding it leaves alone.
+  (let ((result (quiet-check
+                 (tc:for-all ((xs (gen:vector (gen:integer) :min-length 1))
+                              (y (gen:integer)))
+                   (fill xs 7)
+                   (tc:is (< y 3)))
+                 :seed 1)))
+    (p:is equalp '(#(0) 3) (minimal-values result)))
+  ;; SHRINK-MORE keeps to it.
+  (let ((result (quiet-check 'sorting-in-place :seed 1 :shrink nil)))
+    (tc::shrink-failure-more (tc:result-failure result))
+    (p:is equal '((0 1)) (minimal-values result))))
+
+(define-test an-entry-saves-the-values-as-they-were-generated
+  :parent properties
+  (with-temporary-database ()
+    (false (tc:result-passed-p
+            (tc:check 'sorting-in-place :seed 1 :reporter nil)))
+    (let ((entry (cdr (assoc "test.check.tests__sorting-in-place.sexp"
+                             (database-files) :test #'equal))))
+      (true (contains-p ":values (\"(0 1)\")" entry)))
+    ;; The entry matches the case it saved when it is replayed.
+    (let ((result (tc:check 'sorting-in-place :seed 2 :reporter nil)))
+      (p:is equal '(:fails) (tc:result-entry-statuses result))
+      (p:is equal '((0 1)) (minimal-values result)))))
+
 (define-test report-forms-keep-their-literals
   :parent properties
   ;; Symbols are shown in lower case; strings and characters are not

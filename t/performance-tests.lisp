@@ -97,11 +97,13 @@ one of them must allocate nothing."
   ;; would show as 16 bytes times 50 000.
   (let ((source (tc::make-source)))
     (tc::seed-rng (tc::source-rng source) 1)
-    (loop for (name . generator) in (perf-immediate-generators)
-          do (perf-draw generator source 100 50 100)
-             (let ((bytes (perf-bytes (perf-draw generator source 100 500 100))))
-               (p:is = 0 bytes "~A allocated ~D bytes in 50 000 draws."
-                     name bytes)))))
+    (with-exact-allocation
+      (loop for (name . generator) in (perf-immediate-generators)
+            do (perf-draw generator source 100 50 100)
+               (let ((bytes (perf-bytes
+                              (perf-draw generator source 100 500 100))))
+                 (p:is = 0 bytes "~A allocated ~D bytes in 50 000 draws."
+                       name bytes))))))
 
 #+sbcl
 (define-test a-replay-with-spans-conses-nothing
@@ -110,17 +112,18 @@ one of them must allocate nothing."
   ;; (plan 4.2), so a shrink attempt allocates the generated value only.
   (let ((source (tc::make-source)))
     (tc::seed-rng (tc::source-rng source) 2)
-    (loop for (name . generator) in (perf-immediate-generators)
-          do (tc::reset-source source)
-             (dotimes (j 100)
-               (gen:draw generator source 100))
-             (let ((recorded (tc:source-choices source)))
-               (perf-replay generator source 100 20 100 recorded)
-               (let ((bytes (perf-bytes
-                              (perf-replay generator source 100 500 100
-                                           recorded))))
-                 (p:is = 0 bytes "~A allocated ~D bytes in 50 000 replays."
-                       name bytes))))))
+    (with-exact-allocation
+      (loop for (name . generator) in (perf-immediate-generators)
+            do (tc::reset-source source)
+               (dotimes (j 100)
+                 (gen:draw generator source 100))
+               (let ((recorded (tc:source-choices source)))
+                 (perf-replay generator source 100 20 100 recorded)
+                 (let ((bytes (perf-bytes
+                                (perf-replay generator source 100 500 100
+                                             recorded))))
+                   (p:is = 0 bytes "~A allocated ~D bytes in 50 000 replays."
+                         name bytes)))))))
 
 (defun perf-collection-bytes (generator count-elements)
   "Draw 20 000 values from GENERATOR at size 30.  Return the bytes this

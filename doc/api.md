@@ -130,9 +130,9 @@ it generates CASES cases (default `*default-cases*`) at sizes that ramp from 0
 to MAX-SIZE (default `*default-max-size*`), and stops at the first that fails.
 That case is shrunk and reported, and `*last-failure*` is set.
 
-SEED seeds the run; every case has a seed of its own, derived from SEED and
-the case number.  CASE-SEED, with SIZE, runs that one case again and nothing
-else.
+SEED seeds the run, and NIL, the default, stands for a fresh random seed;
+every case has a seed of its own, derived from SEED and the case number.
+CASE-SEED, with SIZE, runs that one case again and nothing else.
 
 TIMEOUT is a number of seconds for one case.  The duration is measured, and a
 case that returns late fails as `timeout`.  With INTERRUPT true a case still
@@ -437,7 +437,8 @@ case is running in the current thread.
 
 **`(tc:current-size)`** — function
 
-The size the running case was generated at.
+The size the running case was generated at.  Signals an error when no case is
+running in the current thread.
 
 ### Statistics
 
@@ -622,7 +623,9 @@ evaluated (at most 16), and ASSERTION-COUNT the number of assertions
 evaluated.  CONDITION is the condition the body signalled, if any, and
 BACKTRACE its backtrace as a string when one was captured.  RESULT is the
 value the body returned, when it returned.  VALUES holds the generated values
-of the property's bindings in order.  NOTES is a property list of what the
+of the property's bindings in order; in the observations of a failure they
+are generated again from the case, so that they are as the generators made
+them even when the body changed them.  NOTES is a property list of what the
 body recorded with `observe`.  SECONDS is how long the attempt took.
 SIGNATURE is the failure signature, or NIL for an attempt that passed.
 
@@ -650,7 +653,9 @@ The value the body returned; NIL when it did not return.
 **`(tc:observation-values object)`** — function
 
 The generated values of the property's bindings, a simple vector in binding
-order.
+order.  In the observations of a failure they are as the generators made
+them, whatever the body did to the values it was given; only a pinned value
+is the object the body saw.
 
 **`(tc:observation-notes object)`** — function
 
@@ -816,7 +821,8 @@ the entry is kept.  An entry that can no longer be rebuilt is stale; the case
 from its seed is run instead and replaces the entry if it fails.
 
 PRUNE true removes the passing and the stale entries.  Under the database mode
-:READ-ONLY nothing is written.  The remaining arguments are those of `check`.
+:READ-ONLY nothing is written, and under :OFF nothing is read either: there
+are then no saved cases.  The remaining arguments are those of `check`.
 
 **`(tc:forget property)`** — function
 
@@ -3210,9 +3216,9 @@ same name that runs it.
 ```
 
 BINDINGS and BODY are those of `tc:defproperty`.  Keyword options at the head
-of BODY, such as :PARENT or :DEPENDS-ON, go to `parachute:define-test`.  Run
-options for `tc:check` are written as property options, like (:cases 500)
-above.
+of BODY, such as :PARENT or :DEPENDS-ON, go to `parachute:define-test`; a
+documentation string may come before or after them.  Run options for
+`tc:check` are written as property options, like (:cases 500) above.
 
 **`test.check.parachute:check-property`** — macro
 

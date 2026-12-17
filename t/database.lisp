@@ -447,7 +447,11 @@ bug present, and a fresh database."
                         (format nil "~%(;~%")
                         nil t :key 'car 'tc:is '|odd Name| :|x y|
                         '(1 (2 . 3) #(4 "5") nil) (vector) '(quote (a b))
-                        '(1 . 2)))
+                        '(1 . 2)
+                        #c(1 2) #c(-1/2 3) #c(1.5 -2.5) #c(0d0 1d0)
+                        #*0110 #* (list #*1 #(1) "1")
+                        -0.0 -0d0 most-positive-double-float
+                        least-positive-single-float))
       (true (round-trip form) "~S" form))
     (let ((result (quiet-check
                    (tc:for-all ((form (gen:recursive
@@ -464,11 +468,129 @@ bug present, and a fresh database."
                    :cases 500 :max-size 30)))
       (true (tc:result-passed-p result) "~A" (report-text result)))))
 
+(defun data-text (form)
+  "FORM in the data syntax of entry files."
+  (with-output-to-string (out) (tc::write-data form out)))
+
+(defun read-data-text (text)
+  "The form that TEXT holds in the data syntax of entry files."
+  (tc::resolve-data (tc::read-data text 0)))
+
+(define-test every-number-and-bit-vector-is-written-as-it-is
+  :parent database
+  ;; Complex numbers and bit vectors have a syntax of their own and come
+  ;; back as what they were.
+  (p:is equal "#c(1 2)" (data-text #c(1 2)))
+  (p:is equal "#c(1.5d0 -2.5d0)" (data-text #c(1.5d0 -2.5d0)))
+  (p:is equal "(#*0110 #*)" (data-text (list #*0110 #*)))
+  (p:is eql #c(1 2) (read-data-text "#c(1 2)"))
+  (p:is eql #c(1.5d0 -2.5d0) (read-data-text "#C(1.5d0 -2.5d0)"))
+  (let ((bits (read-data-text "#*0110")))
+    (true (typep bits 'simple-bit-vector))
+    (p:is equal #*0110 bits))
+  ;; A bit vector is not the vector of its bits.
+  (false (tc::data-equal #*01 (vector 0 1)))
+  (false (tc::data-equal (vector 0 1) #*01))
+  (true (tc::data-equal #*01 (copy-seq #*01)))
+  ;; The infinities and the NaNs have names, because the standard has no
+  ;; syntax for them and no `#.` is ever read.
+  (dolist (format '(single-float double-float))
+    (dolist (kind '(:positive-infinity :negative-infinity :nan))
+      (let ((float (tc::special-float format kind)))
+        ;; A Lisp without the float cannot meet it either.
+        (when float
+          (let* ((text (data-text (list float (complex float float))))
+                 (name (format nil "~(~A-~A~)" format kind))
+                 (read (read-data-text text)))
+            (p:is equal (format nil "(~A #c(~:*~A ~:*~A))" name) text)
+            (false (contains-p "#." text) "~A" text)
+            (true (typep (first read) format))
+            (p:is eq kind (tc::float-kind (first read)))
+            (p:is eq kind (tc::float-kind (realpart (second read))))
+            (p:is eq kind (tc::float-kind (imagpart (second read)))))))))
+  (p:is eq :finite (tc::float-kind 1.5))
+  (p:is eq :finite (tc::float-kind most-negative-double-float))
+  ;; Whatever is plain data can be written and read.
+  (let ((result
+          (quiet-check
+           (tc:for-all ((form (gen:recursive
+                               (gen:one-of
+                                (gen:integer) (gen:ratio) (gen:double)
+                                (gen:float) (gen:string) (gen:keyword)
+                                (gen:of-type 'bit-vector)
+                                (gen:fmap (lambda (parts)
+                                            (complex (first parts)
+                                                     (second parts)))
+                                          (gen:one-of
+                                           (gen:tuple (gen:ratio) (gen:ratio))
+                                           (gen:tuple (gen:double)
+                                                      (gen:double))))
+                                (gen:element
+                                 (remove nil
+                                         (list (tc::special-float
+                                                'double-float
+                                                :positive-infinity)
+                                               (tc::special-float
+                                                'single-float
+                                                :negative-infinity)
+                                               1d0))))
+                               (lambda (inner)
+                                 (gen:one-of (gen:list inner)
+                                             (gen:vector inner))))))
+             (tc:is (tc::plain-data-p form))
+             (let ((read (read-data-text (data-text form))))
+               (tc:is (tc::data-equal form read))
+               (tc:is (equal (data-text form) (data-text read)))))
+           :cases 500 :max-size 30)))
+    (true (tc:result-passed-p result) "~A" (report-text result))))
+
+(tc:defproperty saved-with-unusual-data ((x (gen:integer)))
+  "Fails with a signature that holds a complex number, a bit vector and,
+where the Lisp has them, an infinity and a NaN."
+  (tc:record-assertion
+   (< x 0)
+   :form '(unusual x)
+   :detail (list #c(1 2) #*101
+                 (tc::special-float 'double-float :positive-infinity)
+                 (tc::special-float 'single-float :nan))))
+
+(define-test an-entry-with-unusual-data-stays-readable
+  :parent database
+  ;; Such a signature used to be written as text no run could read again,
+  ;; or not written at all: the save signalled an error out of `check`.
+  (with-temporary-database ()
+    (false (tc:result-passed-p
+            (tc:check 'saved-with-unusual-data :seed 1 :reporter nil)))
+    (let ((result (tc:check 'saved-with-unusual-data :seed 2 :reporter nil)))
+      (p:is equal '(:fails) (tc:result-entry-statuses result))
+      (false (tc::result-warnings result)))
+    (p:is equal '(:fails)
+          (tc:result-entry-statuses
+           (tc:recheck 'saved-with-unusual-data :reporter nil)))))
+
+(define-test recheck-reads-nothing-when-the-database-is-off
+  :parent database
+  (with-saved-property ()
+    (false (tc:result-passed-p (check-saved :seed 1)))
+    (let ((files (database-files))
+          (result (tc:recheck 'saved :reporter nil :database :off)))
+      (true (tc:result-passed-p result))
+      (false (tc:result-entry-statuses result))
+      (p:is equal files (database-files)))
+    (let ((tc:*database-mode* :off))
+      (false (tc:result-entry-statuses (tc:recheck 'saved :reporter nil))))
+    (p:is equal '(:fails)
+          (tc:result-entry-statuses
+           (tc:recheck 'saved :reporter nil :database :read-only)))))
+
 (define-test reading-builds-plain-data-and-interns-nothing
   :parent database
   ;; No object is made by the reader, and no symbol is interned.
   (dolist (text '("#S(test.check::entry :size 1)" "#P\"/tmp\"" "#.(+ 1 2)"
-                  "#C(1 2)" "#*101" "'a" "`a" "foo" "(1 . 2 3)" "(1" "\"abc"
+                  "#c(1)" "#c(1 2 3)" "#c(1 \"2\")" "#c 1" "#c(1 . 2)"
+                  "#c(#c(1 2) 3)" "#*102" "#*1a" "#0*" "#2a((1))"
+                  "double-float-infinity" "nan" "|single-float-nan|"
+                  "'a" "`a" "foo" "(1 . 2 3)" "(1" "\"abc"
                   "#\\nosuchchar" "a:b:c" ")"))
     (p:fail (tc::read-data text 0) 'tc::data-syntax-error "~S" text))
   (let ((name "INTERNED-BY-DATABASE-READ"))

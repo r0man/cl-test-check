@@ -158,7 +158,12 @@ case that can fail again."
 ;;; implementation and reading has no side effect:
 ;;;
 ;;;   integer, ratio    decimal digits, optional sign
-;;;   float             as the standard syntax prints it (1.5, 1.5d0)
+;;;   float             as the standard syntax prints it (1.5, 1.5d0); an
+;;;                     infinity or a NaN by its name, which is the float
+;;;                     format, then positive-infinity, negative-infinity
+;;;                     or nan: double-float-positive-infinity,
+;;;                     single-float-nan
+;;;   complex           #c(real imaginary)
 ;;;   string            "...", with \" and \\ escaped, newlines as they are
 ;;;   character         #\c for a graphic character, else #\uHEX
 ;;;   symbol            package::name or :keyword, each part in lower case
@@ -167,10 +172,13 @@ case that can fail again."
 ;;;   NIL and T         () and t
 ;;;   list              (a b c), (a . b)
 ;;;   vector            #(a b c)
+;;;   bit vector        #*0110
 ;;;   comment           from ; to the end of the line, outside a string
 ;;;
-;;; Reading builds lists, vectors, strings, characters and numbers and
-;;; nothing else.  It never interns: a symbol or a package that does not
+;;; Reading builds lists, vectors, bit vectors, strings, characters and
+;;; numbers and nothing else.  Every number, a bit vector and a string
+;;; come back as they were written; a vector of another element type comes
+;;; back as a simple vector, and a NaN as some NaN of its format.  It never interns: a symbol or a package that does not
 ;;; exist makes the entry that names it unreadable, and nothing more.
 
 (define-condition data-syntax-error (error)
@@ -206,6 +214,21 @@ bars."
                   (write-char character stream))
          (write-char #\| stream))))
 
+(defun special-float-name (format kind)
+  "The name in the data syntax of the float of the format named FORMAT
+that is KIND, an infinity or a NaN (see `special-float`), in upper case."
+  (concatenate 'string (symbol-name format) "-" (symbol-name kind)))
+
+(defun parse-special-float (name)
+  "The infinity or NaN that the string NAME, in upper case, names in the
+data syntax, or NIL when it names none."
+  (dolist (format '(single-float double-float short-float long-float))
+    (dolist (kind '(:positive-infinity :negative-infinity :nan))
+      (when (string= name (special-float-name format kind))
+        (return-from parse-special-float
+          (or (special-float format kind)
+              (data-syntax-error "This Lisp has no float ~A." name)))))))
+
 (defun write-data (form stream)
   "Write FORM, which satisfies `plain-data-p`, to STREAM in the data
 syntax of entry files."
@@ -214,7 +237,19 @@ syntax of entry files."
     ((eql t) (write-string "t" stream))
     (integer (format stream "~D" form))
     (ratio (format stream "~D/~D" (numerator form) (denominator form)))
-    (float (with-standard-io-syntax (prin1 form stream)))
+    (float
+     (let ((kind (float-kind form)))
+       (if (eq kind :finite)
+           (with-standard-io-syntax (prin1 form stream))
+           (write-string (string-downcase
+                          (special-float-name (float-format-name form) kind))
+                         stream))))
+    (complex
+     (write-string "#c(" stream)
+     (write-data (realpart form) stream)
+     (write-char #\Space stream)
+     (write-data (imagpart form) stream)
+     (write-char #\) stream))
     (character
      (if (and (graphic-char-p form) (char/= form #\Space))
          (format stream "#\\~C" form)
@@ -244,6 +279,10 @@ syntax of entry files."
                      (write-string " . " stream)
                      (write-data tail stream)))
      (write-char #\) stream))
+    (bit-vector
+     (write-string "#*" stream)
+     (loop for bit across form
+           do (write-char (if (zerop bit) #\0 #\1) stream)))
     (vector
      (write-string "#(" stream)
      (loop for element across form
@@ -309,6 +348,7 @@ colons, and ESCAPED is true when part of it was escaped."
   (cond ((null colons)
          (cond ((and (not escaped) (string= name "NIL")) nil)
                ((and (not escaped) (string= name "T")) t)
+               ((and (not escaped) (parse-special-float name)))
                (t (data-syntax-error "The symbol ~A has no package." name))))
         ((eql 0 (first colons))
          (if (rest colons)
@@ -410,6 +450,27 @@ left."
                          ((and (not escaped) (null colons)
                                (parse-number name)))
                          (t (parse-symbol name (reverse colons) escaped))))))
+             (read-complex ()
+               (unless (eql (peek) #\()
+                 (data-syntax-error "A list of two numbers follows #c."))
+               (incf position)
+               (let ((parts (read-list nil)))
+                 (unless (and (alexandria:proper-list-p parts)
+                              (= 2 (length parts))
+                              (every #'realp parts))
+                   (data-syntax-error "A list of two real numbers follows ~
+                                       #c."))
+                 (complex (first parts) (second parts))))
+             (read-bit-vector ()
+               (let ((bits (loop while (and (peek) (not (delimiter-p (peek))))
+                                 collect (case (next)
+                                           (#\0 0)
+                                           (#\1 1)
+                                           (t (data-syntax-error
+                                               "Only 0 and 1 are the bits ~
+                                                of a bit vector."))))))
+                 (make-array (length bits) :element-type 'bit
+                                           :initial-contents bits)))
              (read-list (vector)
                (let ((items '()) (tail nil))
                  (loop
@@ -445,8 +506,11 @@ left."
                     (case (next)
                       (#\( (read-list t))
                       (#\\ (read-character))
+                      (#\* (read-bit-vector))
+                      ((#\c #\C) (read-complex))
                       (t (data-syntax-error
-                          "Only #( and #\\ are understood after a #."))))
+                          "Only #(, #\\, #* and #c are understood after ~
+                           a #."))))
                    (t (read-token))))))
       (skip-blanks)
       (if (null (peek))
@@ -475,7 +539,7 @@ package that does not exist; nothing is interned."
                               (symbol-token-name form)))
          symbol)))
     (cons (cons (resolve-data (car form)) (resolve-data (cdr form))))
-    (string form)
+    ((or string bit-vector) form)
     (vector (map 'simple-vector #'resolve-data form))
     (t form)))
 
@@ -730,11 +794,15 @@ no case and was run from its seed."
         (lambda (pin) (make-unloaded-pin-entry (first pin) (second pin)))
         (entry-pins entry))))
 
-(defun entry-values-match-p (entry run)
-  "True when the values RUN has just generated print as ENTRY saved
-them."
+(defun entry-values-match-p (entry run size)
+  "True when the values of the case RUN has just replayed at SIZE print
+as ENTRY saved them.  The values are generated once more for this, as
+they are for an entry, because the body may have changed the ones it was
+given."
   (let ((saved (entry-values entry))
-        (values (run-values run)))
+        (values (or (generated-values (run-property run) size
+                                      (source-test-case (run-source run)))
+                    (run-values run))))
     (and (= (length saved) (length values))
          (loop for text in saved
                for value across values
@@ -817,7 +885,7 @@ passes is replayed until it fails, at most REPEAT times in all."
                (cond ((typep condition 'stale-entry)
                       (stale (stale-entry-reason condition)))
                      ((or (eq status :reject)
-                          (not (entry-values-match-p entry run)))
+                          (not (entry-values-match-p entry run size)))
                       (stale "the generators"))
                      ((verdict status))
                      ((and (run-deterministic run)

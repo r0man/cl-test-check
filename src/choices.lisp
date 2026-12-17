@@ -516,7 +516,10 @@ false.")
 
 (defun plain-data-p (form)
   "True when FORM consists of numbers, characters, strings, symbols with
-a home package, lists and vectors only."
+a home package, lists and vectors only.  This is the data the failure
+database can write: every number, with the complex ones and the floats
+that are infinite or not a number, and every vector, with the bit
+vectors."
   (typecase form
     ((or number character string) t)
     (symbol (and (symbol-package form) t))
@@ -530,9 +533,11 @@ a home package, lists and vectors only."
 (defun data-equal (a b)
   "True when A and B are the same plain data: numbers and characters
 under EQL, symbols under EQ, strings character by character with case,
-lists and vectors element by element."
+lists and vectors element by element.  A bit vector is the same as a
+bit vector only."
   (typecase a
     (string (and (stringp b) (string= a b)))
+    (bit-vector (and (bit-vector-p b) (equal a b)))
     (cons (and (consp b)
                (loop
                  (unless (data-equal (car a) (car b))
@@ -543,6 +548,7 @@ lists and vectors element by element."
                    (return (data-equal a b))))))
     (vector (and (vectorp b)
                  (not (stringp b))
+                 (not (bit-vector-p b))
                  (= (length a) (length b))
                  (every #'data-equal a b)))
     (t (eql a b))))

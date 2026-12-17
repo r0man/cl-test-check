@@ -287,6 +287,39 @@
     (gen:sample generator :count 20)
     (p:is = 1 evaluations)))
 
+(defmacro earlier-low ()
+  "Expands to the name of a binding of the generators below."
+  'low)
+
+(define-test a-macro-may-expand-to-an-earlier-binding
+  :parent generators
+  ;; The form of HIGH names LOW only once it is expanded.  It must not be
+  ;; evaluated ahead of the draws, where there is no LOW.
+  #+sbcl
+  (progn
+    (true (holds-p (gen:let ((low (gen:integer 0 10))
+                             (high (gen:integer (earlier-low) 20)))
+                     (cons low high))
+                   (lambda (pair) (<= 0 (car pair) (cdr pair) 20))))
+    (true (tc:result-passed-p
+           (quiet-check (tc:for-all ((low (gen:integer 0 10))
+                                     (high (gen:integer (earlier-low) 20)))
+                          (<= 0 low high 20)))))
+    (true (holds-p (symbol-macrolet ((bound low))
+                     (gen:let ((low (gen:integer 0 10))
+                               (high (gen:integer bound 20)))
+                       (cons low high)))
+                   (lambda (pair) (<= 0 (car pair) (cdr pair) 20)))))
+  ;; A form that is a macro call and uses no binding is still evaluated
+  ;; once.
+  (let* ((evaluations 0)
+         (generator (gen:let ((x (gen:integer))
+                              (y (prog1 (gen:integer)
+                                   (incf evaluations))))
+                      (list x y))))
+    (gen:sample generator :count 20)
+    (p:is = 1 evaluations)))
+
 (define-test bind-shrinks-both-parts
   :parent generators
   ;; The length and the elements depend on each other through BIND, and

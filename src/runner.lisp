@@ -95,7 +95,9 @@ SIGNATURE."
                 (shrink-seconds *default-shrink-seconds*))
   "Make the failure object for the case RUN has just failed at SIZE:
 shrink it, and run the minimal case of a deterministic property once more
-to capture the backtrace.  If it passes then, the failure is flaky.
+to capture the backtrace.  If it passes then, the failure is flaky.  The
+observations of the failure get the values their cases generate, in case
+the body changed them.
 
 A case that failed while a pinned value was being generated has no record
 to replay, because the choices for a pinned value are kept in the value.
@@ -146,6 +148,15 @@ It is run again from its seed instead, and it is not shrunk."
             ((and shrinker (not (shrinker-reproduced shrinker)))
              (setf class :flaky))
             (t (run-again (lambda () (replay-case run size minimal))))))
+    (let ((property (run-property run)))
+      (restore-generated-values property size original observation)
+      (unless (eq minimal-observation observation)
+        (restore-generated-values property size minimal minimal-observation))
+      (when shrinker
+        (dolist (secondary (shrinker-secondary shrinker))
+          (restore-generated-values
+           property size (secondary-failure-case secondary)
+           (secondary-failure-observation secondary)))))
     (make-instance (failure-class-name class)
                    :property (run-property run)
                    :seed seed
@@ -407,7 +418,11 @@ update FAILURE with what was found."
                    shrink-accepted shrink-seconds shrink-stopped-by)
           failure
         (setf minimal-case (shrinker-best shrinker)
-              minimal-observation (shrinker-observation shrinker)
+              minimal-observation (restore-generated-values
+                                   (failure-property failure)
+                                   (failure-size failure)
+                                   (shrinker-best shrinker)
+                                   (shrinker-observation shrinker))
               shrink-attempts (+ shrink-attempts (shrinker-attempts shrinker))
               shrink-accepted (+ shrink-accepted (shrinker-accepted shrinker))
               shrink-seconds (+ shrink-seconds (shrinker-seconds shrinker))
@@ -483,7 +498,7 @@ signal the failure."
   result)
 
 (defun check-property (property &key (cases *default-cases*)
-                                (seed (fresh-seed))
+                                seed
                                 (max-size *default-max-size*)
                                 time-budget
                                 (shrink t)
@@ -495,10 +510,11 @@ signal the failure."
                                 (break-on-failure *break-on-failure*))
   "Run PROPERTY with all options resolved; see `check`."
   (check-type cases (integer 0 #.most-positive-fixnum))
-  (check-type seed u64)
+  (check-type seed (or null u64))
   (check-type max-size size)
   (check-type case-seed (or null u64))
-  (let* ((run (configure-run property timeout interrupt))
+  (let* ((seed (or seed (fresh-seed)))
+         (run (configure-run property timeout interrupt))
          (result (make-result :property property :seed seed
                               :stats (run-statistics run)))
          (investigate (lambda (size &optional case-number)
@@ -540,8 +556,9 @@ sizes that ramp from 0 to MAX-SIZE (default `*default-max-size*`), and
 stops at the first that fails.  That case is shrunk and reported, and
 `*last-failure*` is set.
 
-SEED seeds the run; every case has a seed of its own, derived from SEED
-and the case number (D12).  CASE-SEED, with SIZE, runs that one case
+SEED seeds the run, and NIL, the default, stands for a fresh random
+seed; every case has a seed of its own, derived from SEED and the case
+number (D12).  CASE-SEED, with SIZE, runs that one case
 again and nothing else.
 
 TIMEOUT is a number of seconds for one case.  The duration is measured,
@@ -596,7 +613,8 @@ can no longer be rebuilt is stale; the case from its seed is run instead
 and replaces the entry if it fails.
 
 PRUNE true removes the passing and the stale entries.  Under the
-database mode :READ-ONLY nothing is written.  The remaining arguments are
+database mode :READ-ONLY nothing is written, and under :OFF nothing is
+read either: there are then no saved cases.  The remaining arguments are
 those of `check`."
   (let* ((property (if (property-p property)
                        property
@@ -614,7 +632,7 @@ those of `check`."
                          run size :case-number case-number :shrink shrink
                                   :shrink-attempts shrink-attempts
                                   :shrink-seconds shrink-seconds)))
-         (entries (and (database-active-p property :read-only)
+         (entries (and (database-active-p property database)
                        (load-entries result))))
     (replay-entries run result entries investigate :repeat repeat)
     (setf (result-data result) (run-data run))

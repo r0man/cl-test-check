@@ -267,16 +267,25 @@ halves the size of the level below.  Values shrink toward a leaf."
                           (mentions-any-p (cdr form) names)))
         (t nil)))
 
-(defun hoist-generator-bindings (bindings)
+(defun hoist-generator-bindings (bindings &optional environment)
   "Split BINDINGS, a list of (name generator-form), for sequential
 drawing.  Return two lists: outer LET bindings that evaluate once the
 generator forms that mention no earlier name, and for each binding the
-form to draw from, in order."
+form to draw from, in order.
+
+A form mentions a name when the name occurs in it as written, or in its
+macroexpansion in ENVIRONMENT where the implementation can expand all of
+a form: a macro may expand into an earlier name.  The search is by name
+alone, so a form that only quotes or rebinds an earlier name is taken to
+use it and is evaluated at every draw, which is always correct."
   (let ((outer '()) (draw-forms '()) (names '()))
     (dolist (binding bindings)
       (destructuring-bind (name form) binding
         (check-type name symbol)
-        (cond ((mentions-any-p form names)
+        (cond ((and names
+                    (or (mentions-any-p form names)
+                        (mentions-any-p (expand-all-macros form environment)
+                                        names)))
                (push form draw-forms))
               (t
                (let ((variable (gensym (symbol-name name))))
@@ -285,7 +294,7 @@ form to draw from, in order."
         (push name names)))
     (values (nreverse outer) (nreverse draw-forms))))
 
-(defmacro gen:let (bindings &body body)
+(defmacro gen:let (bindings &body body &environment environment)
   "A generator that draws BINDINGS in sequence and yields the value of
 BODY.
 
@@ -298,7 +307,8 @@ names bound before it, and such a form is evaluated at every draw.  A form
 that mentions none of them is evaluated once, when the generator is made.
 The expansion is one closure that draws directly; it builds no
 intermediate generators."
-  (multiple-value-bind (outer draw-forms) (hoist-generator-bindings bindings)
+  (multiple-value-bind (outer draw-forms)
+      (hoist-generator-bindings bindings environment)
     (alexandria:with-gensyms (source size)
       `(let ,outer
          (generator (,source ,size)

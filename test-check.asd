@@ -1,9 +1,26 @@
 ;;;; test-check.asd --- property-based and stateful testing for Common Lisp
 
+(defun run-test-check-suite (package)
+  "Run the Parachute suite of the package named PACKAGE with the failure
+database off, so that no test writes into the directory it is run from,
+and signal an error unless the suite passed.  ASDF:TEST-SYSTEM thereby
+fails when a test does, as `make test` does."
+  (let ((result (progv (list (uiop:find-symbol* '#:*database-mode*
+                                                '#:test.check))
+                    '(:off)
+                  (uiop:symbol-call '#:parachute '#:test package))))
+    (unless (eq :passed (uiop:symbol-call '#:parachute '#:status result))
+      (error "The test suite ~A failed." package))
+    result))
+
 (defsystem "test-check"
   :description "Property-based testing with choice-sequence shrinking."
   :version "0.1.0"
+  :author "Roman Scherer"
   :license "MIT"
+  :homepage "https://github.com/r0man/cl-test-check"
+  :bug-tracker "https://github.com/r0man/cl-test-check/issues"
+  :source-control (:git "https://github.com/r0man/cl-test-check.git")
   :depends-on ("alexandria")
   :pathname "src/"
   :serial t
@@ -25,6 +42,8 @@
 
 (defsystem "test-check/stateful"
   :description "Stateful, model-based testing in the style of eqc_statem."
+  :version "0.1.0"
+  :author "Roman Scherer"
   :license "MIT"
   :depends-on ("test-check" "bordeaux-threads" "closer-mop")
   :pathname "src/stateful/"
@@ -44,6 +63,8 @@
 
 (defsystem "test-check/parachute"
   :description "test-check properties as Parachute tests."
+  :version "0.1.0"
+  :author "Roman Scherer"
   :license "MIT"
   :depends-on ("test-check" "parachute")
   :pathname "src/"
@@ -73,7 +94,7 @@
                (:file "robustness-tests")
                (:file "self"))
   :perform (test-op (o c)
-                    (uiop:symbol-call :test.check.tests :run-suite)))
+                    (run-test-check-suite '#:test.check.tests)))
 
 (defsystem "test-check/stateful-tests"
   :depends-on ("test-check/stateful" "parachute")
@@ -102,8 +123,7 @@
                (:file "mock-tests")
                (:file "step-tests"))
   :perform (test-op (o c)
-                    (uiop:symbol-call :parachute :test
-                                      :test.check.stateful.tests)))
+                    (run-test-check-suite '#:test.check.stateful.tests)))
 
 (defsystem "test-check/parachute-tests"
   :depends-on ("test-check/parachute")
@@ -113,7 +133,7 @@
                (:file "fixtures")
                (:file "tests"))
   :perform (test-op (o c)
-                    (uiop:symbol-call :test.check.parachute.tests :run-suite)))
+                    (run-test-check-suite '#:test.check.parachute.tests)))
 
 (defsystem "test-check/tests"
   :depends-on ("test-check/core-tests" "test-check/stateful-tests"

@@ -22,6 +22,13 @@
   (:cases 5)
   (integerp x))
 
+(tcp:define-property-test documented-child-property ((x (gen:integer)))
+  "A documentation string before the options of the test."
+  :parent group
+  (:cases 6)
+  (incf *runs*)
+  (integerp x))
+
 (tc:defproperty plain-property ((x (gen:integer)))
   (tc:is (< x 10)))
 

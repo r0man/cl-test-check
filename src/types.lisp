@@ -112,20 +112,40 @@ one of them is exclusive."
               (float-type-generator #'gen:float low high)))
 
 (define-type-generator ratio ()
-  (gen:such-that (lambda (value) (typep value 'ratio)) (gen:ratio)))
+  ;; An integer plus a proper fraction is never an integer, so every draw
+  ;; yields a ratio, at size 0 as well.
+  (gen:let ((whole (gen:integer))
+            (denominator (gen:integer 2 nil))
+            (numerator (gen:integer 1 (1- denominator))))
+    (+ whole (/ numerator denominator))))
 
 (define-type-generator rational (&optional (low '*) (high '*))
+  ;; Every draw yields a value within the bounds, exclusive ones included:
+  ;; nothing is filtered, so nothing is rejected at any size.
   (let ((min (bound-value low))
-        (max (bound-value high)))
-    (real-bounds-generator
-     (cond ((and min max)
-            (gen:let ((numerator (gen:natural))
-                      (extra (gen:natural)))
-              (+ min (* (- max min) (/ numerator (+ 1 numerator extra))))))
-           (min (gen:fmap (lambda (value) (+ min (abs value))) (gen:ratio)))
-           (max (gen:fmap (lambda (value) (- max (abs value))) (gen:ratio)))
-           (t (gen:ratio)))
-     low high)))
+        (max (bound-value high))
+        (above (if (consp low) 1 0))
+        (below (if (consp high) 1 0)))
+    (when (and min max
+               (or (> min max)
+                   (and (= min max) (or (consp low) (consp high)))))
+      (error "gen:of-type: no rational number is of the type ~S."
+             (list 'rational low high)))
+    (cond ((and min max)
+           ;; A fraction of the way from MIN to MAX that is above 0 when
+           ;; MIN is excluded and always below 1.
+           (gen:let ((numerator (gen:natural))
+                     (extra (gen:natural)))
+             (+ min (* (- max min)
+                       (/ (+ numerator above)
+                          (+ 1 numerator above extra))))))
+          (min (gen:let ((numerator (gen:natural))
+                         (denominator (gen:integer 1 nil)))
+                 (+ min (/ (+ numerator above) denominator))))
+          (max (gen:let ((numerator (gen:natural))
+                         (denominator (gen:integer 1 nil)))
+                 (- max (/ (+ numerator below) denominator))))
+          (t (gen:ratio)))))
 
 (define-type-generator real (&optional (low '*) (high '*))
   (gen:one-of (gen:type-generator 'rational (list low high))

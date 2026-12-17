@@ -88,10 +88,13 @@ failed result."
 
 (defun split-test-options (body)
   "Split BODY into the keyword options at its head, which are meant for
-`parachute:define-test`, and the rest."
-  (loop while (and (keywordp (first body)) (rest body))
-        append (list (pop body) (pop body)) into options
-        finally (return (values options body))))
+`parachute:define-test`, and the rest.  A documentation string may come
+before the options; it stays at the head of the rest."
+  (let ((documentation (when (and (stringp (first body)) (rest body))
+                         (list (pop body)))))
+    (loop while (and (keywordp (first body)) (rest body))
+          append (list (pop body) (pop body)) into options
+          finally (return (values options (append documentation body))))))
 
 (defmacro define-property-test (name bindings &body body)
   "Define the property NAME as `tc:defproperty` does, and a Parachute
@@ -104,8 +107,9 @@ test of the same name that runs it.
 
 BINDINGS and BODY are those of `tc:defproperty`.  Keyword options at the
 head of BODY, such as :PARENT or :DEPENDS-ON, go to
-`parachute:define-test`.  Run options for `tc:check` are written as
-property options, like (:cases 500) above."
+`parachute:define-test`; a documentation string may come before or after
+them.  Run options for `tc:check` are written as property options, like
+(:cases 500) above."
   (multiple-value-bind (test-options property-body) (split-test-options body)
     `(progn
        (tc:defproperty ,name ,bindings ,@property-body)

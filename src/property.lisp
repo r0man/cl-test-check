@@ -21,6 +21,11 @@ generated values.  Made by `defproperty` and `for-all`."
   ;; A function (source size generators values) that draws the bindings,
   ;; stores them into VALUES and runs the body.
   (function nil :type function :read-only t)
+  ;; A function (source size generators values) that draws the bindings
+  ;; and stores them into VALUES as FUNCTION does, without running the
+  ;; body; or NIL.  A failure is reported with the values this yields for
+  ;; its case, whatever the body did to the ones it was given.
+  (values-function nil :type (or null function) :read-only t)
   ;; When the body's return value counts (D19): :ALWAYS, :NEVER, or
   ;; :UNLESS-ASSERTED, in a case that evaluated no assertion.
   (result-mode :unless-asserted
@@ -192,8 +197,10 @@ Signals an error when no case is running in the current thread."
                      (error "No case is running in this thread."))))
 
 (defun current-size ()
-  "The size the running case was generated at."
-  (run-size *run*))
+  "The size the running case was generated at.  Signals an error when no
+case is running in the current thread."
+  (run-size (or *run*
+                (error "No case is running in this thread."))))
 
 (defun mark-nondeterministic ()
   "Mark the running property as nondeterministic for the rest of its run
@@ -522,7 +529,6 @@ RUN's observation."
           (run-case-events run) '()
           (run-size run) size)
     (fill values +unbound-value+)
-    (setf *case-running* t)
     (let* ((timed (or (not (run-untimed run))
                       (run-timeout run)
                       (run-shrinking run)
@@ -530,18 +536,22 @@ RUN's observation."
            ;; Two readings of the clock are a tenth of the time of a small
            ;; case, so a case that nothing times reads none.
            (start (if timed (monotonic-time) 0))
-           (exit (let ((*run* run)
-                       (*scope* scope))
-                   (catch '%overrun
-                     (catch '%reject
-                       (catch '%exit
-                         (setf (observation-result observation)
-                               (call-property-function run size)
-                               (observation-returned observation) t)
-                         :returned)))))
+           ;; The flag is cleared however the case ends: a condition that
+           ;; is not handled here, or a restart, may leave through `check`.
+           (exit (unwind-protect
+                      (let ((*run* run)
+                            (*scope* scope))
+                        (setf *case-running* t)
+                        (catch '%overrun
+                          (catch '%reject
+                            (catch '%exit
+                              (setf (observation-result observation)
+                                    (call-property-function run size)
+                                    (observation-returned observation) t)
+                              :returned))))
+                   (setf *case-running* nil)))
            (elapsed (if timed (- (monotonic-time) start) 0)))
       (declare (type fixnum start elapsed))
-      (setf *case-running* nil)
       (setf (observation-failures observation) (reverse (scope-failures scope))
             (observation-assertion-count observation) (scope-count scope)
             (observation-seconds observation) elapsed
@@ -562,6 +572,67 @@ its duration in seconds."
           (/ (observation-seconds snapshot)
              (float internal-time-units-per-second 1d0)))
     snapshot))
+
+;;; The generated values of a failing case
+;;;
+;;; A body may change the values it is given: it sorts a list in place or
+;;; fills a vector.  The values vector of the run then no longer holds what
+;;; the generators made.  A failure is therefore reported, and saved, with
+;;; the values its case yields when the generators alone are run on it once
+;;; more.  This happens for a failing case only, never for a passing one.
+
+(defun generated-values (property size case)
+  "The values the generators of PROPERTY yield for CASE, a `test-case`,
+at SIZE: a fresh vector in binding order, in which a binding that the
+generation did not reach holds the unbound marker.  The body is not run.
+NIL when PROPERTY has no function that generates without its body.
+
+The generators run in a run of their own, so that what they record
+with `run-datum` or `observe` is not counted twice."
+  (alexandria:when-let ((function (property-values-function property)))
+    (let* ((run (make-property-run property))
+           (source (run-source run))
+           (values (run-values run)))
+      (setf (run-size run) size
+            (run-shrinking run) t)
+      (reset-source source :replay (test-case-choices case)
+                           :replay-pins (test-case-pins case))
+      (let ((*run* run)
+            (*scope* (run-scope run)))
+        (catch '%overrun
+          (catch '%reject
+            (handler-case
+                (funcall function source size (run-generators run) values)
+              ((or error stack-exhausted) () nil)))))
+      values)))
+
+(defun restore-generated-values (property size case observation)
+  "Replace the values in OBSERVATION, the snapshot of a failing attempt
+at CASE, by the values the generators yield for CASE, and return
+OBSERVATION.  The body may have changed the values it was given.
+
+A pinned value stays the object the body saw: the case holds that very
+object, and so does a value under which the body recorded a note with
+`observe`.  Nothing is replaced for a case that ended while a pinned value
+was being generated, because it has no record to generate from."
+  (let ((fresh (and case
+                    (null (observation-unfinished-pin observation))
+                    (generated-values property size case))))
+    (when fresh
+      (let ((kept (append (map 'list #'pin-entry-value (test-case-pins case))
+                          (loop for key in (observation-notes observation)
+                                  by #'cddr
+                                collect key))))
+        (setf (observation-values observation)
+              (map 'simple-vector
+                   (lambda (observed generated)
+                     (if (or (eq observed +unbound-value+)
+                             (eq generated +unbound-value+)
+                             (member observed kept :test #'eq))
+                         observed
+                         generated))
+                   (observation-values observation) fresh))))
+    observation))
 
 ;;; Preparing the source for a case
 
@@ -617,11 +688,12 @@ is expanded, so they cannot be forms."
             evaluated."
            key value)))
 
-(defun property-form (name bindings body)
+(defun property-form (name bindings body &optional environment)
   "The form that makes the property NAME from the BINDINGS and BODY of
-a `defproperty` or `for-all`."
+a `defproperty` or `for-all` that is expanded in ENVIRONMENT."
   (multiple-value-bind (documentation options forms) (parse-property-body body)
-    (multiple-value-bind (outer draw-forms) (hoist-generator-bindings bindings)
+    (multiple-value-bind (outer draw-forms)
+        (hoist-generator-bindings bindings environment)
       (when (getf options :result)
         (check-boolean-option :result (getf options :result)))
       (check-boolean-option :deterministic (getf options :deterministic t))
@@ -631,42 +703,47 @@ a `defproperty` or `for-all`."
             (run-options (alexandria:remove-from-plist
                           options :result :deterministic)))
         (alexandria:with-gensyms (source size generators values)
-          `(make-property
-            :name ',name
-            :documentation ,documentation
-            :package ,(package-name *package*)
-            :binding-names ',names
-            :generators-function
-            (lambda ()
-              (vector ,@(loop for form in draw-forms
-                              collect (second (assoc form outer)))))
-            :function
-            (lambda (,source ,size ,generators ,values)
-              (declare (type source ,source) (type size ,size)
-                       (type simple-vector ,generators ,values)
-                       (ignorable ,source ,size ,generators ,values))
-              (let* ,(loop for name in names
-                           for form in draw-forms
-                           for index from 0
-                           collect `(,name
-                                     (setf (svref ,values ,index)
-                                           (gen:draw
-                                            ,(if (assoc form outer)
-                                                 `(svref ,generators ,index)
-                                                 form)
-                                            ,source ,size))))
-                (declare (ignorable ,@names))
-                ,@forms))
-            :result-mode ,(cond ((eq result-option '%unset)
-                                 (if (mentions-assertion-operator-p forms)
-                                     :never
-                                     :unless-asserted))
-                                (result-option :always)
-                                (t :never))
-            :deterministic ,(and deterministic t)
-            :options (list ,@run-options)))))))
+          (flet ((drawing-function (forms)
+                   ;; A function that draws the bindings, stores them into
+                   ;; the values vector and evaluates FORMS.
+                   `(lambda (,source ,size ,generators ,values)
+                      (declare (type source ,source) (type size ,size)
+                               (type simple-vector ,generators ,values)
+                               (ignorable ,source ,size ,generators ,values))
+                      (let* ,(loop for name in names
+                                   for form in draw-forms
+                                   for index from 0
+                                   collect `(,name
+                                             (setf (svref ,values ,index)
+                                                   (gen:draw
+                                                    ,(if (assoc form outer)
+                                                         `(svref ,generators
+                                                                 ,index)
+                                                         form)
+                                                    ,source ,size))))
+                        (declare (ignorable ,@names))
+                        ,@forms))))
+            `(make-property
+              :name ',name
+              :documentation ,documentation
+              :package ,(package-name *package*)
+              :binding-names ',names
+              :generators-function
+              (lambda ()
+                (vector ,@(loop for form in draw-forms
+                                collect (second (assoc form outer)))))
+              :function ,(drawing-function forms)
+              :values-function ,(drawing-function '(nil))
+              :result-mode ,(cond ((eq result-option '%unset)
+                                   (if (mentions-assertion-operator-p forms)
+                                       :never
+                                       :unless-asserted))
+                                  (result-option :always)
+                                  (t :never))
+              :deterministic ,(and deterministic t)
+              :options (list ,@run-options))))))))
 
-(defmacro defproperty (name bindings &body body)
+(defmacro defproperty (name bindings &body body &environment environment)
   "Define the property NAME.
 
   (tc:defproperty reverse-involutive ((xs (gen:list (gen:integer))))
@@ -691,11 +768,11 @@ source of BODY names no assertion operator (`is`, `is=`, `is<`, and what
 evaluated no assertion.  (:result t) makes it count always, (:result nil)
 never."
   (check-type name symbol)
-  `(register-property ,(property-form name bindings body)))
+  `(register-property ,(property-form name bindings body environment)))
 
-(defmacro for-all (bindings &body body)
+(defmacro for-all (bindings &body body &environment environment)
   "An anonymous property, to be passed to `check`.  BINDINGS and BODY
 are those of `defproperty`.
 
   (tc:check (tc:for-all ((x (gen:integer))) (= x (- (- x)))))"
-  (property-form nil bindings body))
+  (property-form nil bindings body environment))
