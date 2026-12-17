@@ -14,8 +14,12 @@
 ;;;; sequential run: `execute-sequence`, the shrink passes of shrink.lisp,
 ;;;; `write-sequence-form`, the stepper.
 ;;;;
-;;;; No model function runs in a worker thread (D9): a worker resolves
-;;;; arguments, calls `st:execute` and records results.  Assertion scopes,
+;;;; No function of the model protocol runs in a worker thread (D9): a
+;;;; worker resolves arguments, calls `st:execute` and records results.
+;;;; Resolving does call what the arguments name: the functions of the
+;;;; symbolic calls in them (`st:call`) and the model's own methods on
+;;;; `st:resolve`.  A branch command may use results of its own branch, so
+;;;; this cannot be done ahead in the property's thread.  Assertion scopes,
 ;;;; the observation and the run data belong to the property's thread, and
 ;;;; only that thread touches them.
 
@@ -334,34 +338,41 @@ valid as it stands.  The result is never larger than CASE in the case
 order."
   (if (eq spec (sequence-validated case))
       case
-      (let ((initial (commands-spec-initial-state spec)))
-        (multiple-value-bind (kept changedp state)
-            (validate-steps initial (parallel-case-prefix case))
-          (multiple-value-bind (prefix branches after moved dropped)
-              (repair-interleavings state kept (parallel-case-branches case))
-            (declare (ignore prefix after))
-            (cond ((and (not changedp) (null moved) (null dropped)
-                        (eq spec (sequence-spec case))
-                        (state-equal (sequence-initial-state case) initial))
-                   (setf (sequence-validated case) spec)
-                   case)
-                  (t
-                   ;; The callouts of a step that moved are computed
-                   ;; again, as for any prefix step, and so are those of
-                   ;; the branch steps, whose states have changed.
-                   (let ((new-prefix
-                           (append kept
-                                   (and moved
-                                        (validate-steps
-                                         state
-                                         (coerce moved 'simple-vector))))))
-                     (make-parallel-case
-                      spec (sequence-size case) new-prefix
-                      (branches-with-fresh-callouts
-                       (reduce #'symbolic-next-state new-prefix
-                               :initial-value initial)
-                       branches)
-                      :validated t)))))))))
+      (let ((initial (commands-spec-initial-state spec))
+            (prefix (parallel-case-prefix case))
+            (branches (parallel-case-branches case))
+            (changedp nil))
+        ;; A step that the repair moved is a prefix step from then on, and
+        ;; the whole prefix is validated again with it, from the initial
+        ;; state: that computes its callouts as for any prefix step, and
+        ;; it sees the variables the steps before it bind.  Every round
+        ;; but the last takes steps out of the branches, so this ends.
+        (loop
+          (multiple-value-bind (kept prefix-changed-p state)
+              (validate-steps initial prefix)
+            (multiple-value-bind (new-prefix new-branches after moved dropped)
+                (repair-interleavings state kept branches)
+              (declare (ignore after))
+              (when (or prefix-changed-p moved dropped)
+                (setf changedp t))
+              (setf prefix new-prefix
+                    branches new-branches)
+              (unless moved
+                (return)))))
+        (cond ((and (not changedp)
+                    (eq spec (sequence-spec case))
+                    (state-equal (sequence-initial-state case) initial))
+               (setf (sequence-validated case) spec)
+               case)
+              (t
+               ;; The callouts of the branch steps are computed again:
+               ;; the states before them have changed.
+               (make-parallel-case
+                spec (sequence-size case) prefix
+                (branches-with-fresh-callouts
+                 (reduce #'symbolic-next-state prefix :initial-value initial)
+                 branches)
+                :validated t))))))
 
 (defun branches-with-fresh-callouts (state branches)
   "BRANCHES, lists of steps, with the callouts of every step computed
@@ -480,32 +491,55 @@ by variable number, in which the step was generated."
 ;;; candidate that is valid sequentially loses no step there: the repair
 ;;; only moves steps into the prefix, which keeps the sequential order.
 
+(defun faulty-candidate (current steps fault fault-step)
+  "The parallel case of the steps STEPS that carries FAULT, a
+specification error of the model, as CURRENT does: all its steps are in
+the prefix, and its sequential run reports the fault."
+  (make-parallel-case (sequence-spec current) (sequence-size current)
+                      steps
+                      (mapcar (constantly '()) (parallel-case-branches current))
+                      :validated t
+                      :fault fault :fault-step fault-step))
+
 (defun reshape-candidate (current candidate)
   "CANDIDATE, a command sequence made from the steps of the parallel case
 CURRENT, as a valid parallel case with every step where CURRENT has it;
-NIL when the model signals."
-  (if (typep candidate 'parallel-case)
-      candidate
-      (let ((assignment (make-hash-table :test 'eql))
-            (prefix '())
-            (branches (make-list (length (parallel-case-branches current))
-                                 :initial-element '()))
-            (spec (sequence-spec current)))
-        (loop for branch in (parallel-case-branches current)
-              for index from 0
-              do (loop for step across branch
-                       do (setf (gethash (step-id step) assignment) index)))
-        (loop for step across (sequence-steps candidate)
-              for index = (gethash (step-id step) assignment)
-              do (if index
-                     (push step (nth index branches))
-                     (push step prefix)))
-        (handler-case
-            (validate-parallel-case
-             (make-parallel-case spec (sequence-size current)
-                                 (nreverse prefix) (mapcar #'reverse branches))
-             spec)
-          (specification-error () nil)))))
+NIL when the model signals.
+
+When CURRENT carries a fault of the model, that fault is the failure being
+shrunk, and a candidate in which the model signals again is the candidate
+wanted, as it is for a command sequence (see `valid-candidate`): it
+becomes a case that carries the new fault, with all its steps in the
+prefix, as the case that was generated with a fault has them."
+  (cond ((typep candidate 'parallel-case)
+         candidate)
+        ((sequence-fault candidate)
+         (and (sequence-fault current)
+              (faulty-candidate current (sequence-steps candidate)
+                                (sequence-fault candidate)
+                                (sequence-fault-step candidate))))
+        (t
+         (let ((assignment (make-hash-table :test 'eql))
+               (prefix '())
+               (branches (make-list (length (parallel-case-branches current))
+                                    :initial-element '()))
+               (spec (sequence-spec current)))
+           (loop for branch in (parallel-case-branches current)
+                 for index from 0
+                 do (loop for step across branch
+                          do (setf (gethash (step-id step) assignment) index)))
+           (loop for step across (sequence-steps candidate)
+                 for index = (gethash (step-id step) assignment)
+                 do (if index
+                        (push step (nth index branches))
+                        (push step prefix)))
+           (handler-case
+               (validate-parallel-case
+                (make-parallel-case spec (sequence-size current)
+                                    (nreverse prefix)
+                                    (mapcar #'reverse branches))
+                spec)
+             (specification-error () nil))))))
 
 (defun move-tail-to-prefix (case)
   "CASE with all its branch steps moved into the prefix, in the order of
@@ -760,7 +794,7 @@ neither recorded nor shrunk."
   (mode nil :read-only t)
   (state 0 :type (unsigned-byte 64))
   ;; Where JITTER-SPIN leaves its result, so that its loop is no dead code.
-  (sink 0 :type fixnum))
+  (sink 0 :type (unsigned-byte 32)))
 
 (defun jitter-draw (jitter)
   "The next 24 random bits of JITTER.  The 64-bit arithmetic stays in
@@ -869,9 +903,10 @@ implementation has one.  GET-INTERNAL-REAL-TIME may tick only once in a
 millisecond, which is longer than a whole branch takes."
   (test.check.impl:monotonic-nanoseconds))
 
-(defconstant +barrier-spins+ 2000000
-  "How often a worker reads the barrier before it starts to yield between
-reads.")
+(defconstant +barrier-spins+ 20000
+  "How often a worker reads the barrier in one burst, before it yields
+the processor and reads again.  A burst takes some twenty microseconds,
+about as long as the next thread takes to start.")
 
 (defconstant +barrier-seconds+ 600
   "After this long at the barrier a worker gives up; its run is long
@@ -879,37 +914,43 @@ gone.")
 
 (defun await-gate (gate)
   "Arrive at the barrier of GATE, open it if every worker is there, and
-otherwise spin until it opens.  Return :GO or :ABORT."
+otherwise wait until it opens.  Return :GO or :ABORT.
+
+A waiting worker reads the barrier in short bursts and yields the
+processor between them.  Where every worker has a processor of its own,
+the others arrive within a burst or two and the yield, if it comes to
+one, returns at once: the worker sees the barrier open within a few
+instructions of the write.  Where the workers share a processor, on a
+machine with one or in a container that is granted less than it shows,
+the yield is what lets the others arrive: a worker that kept the
+processor to itself would only delay the one that opens the barrier, in
+every run and for as long as it went on reading."
   (bordeaux-threads:with-lock-held ((gate-lock gate))
     (when (and (= (incf (gate-arrived gate)) (gate-expected gate))
                (null (gate-signal gate)))
       (setf (gate-signal gate) :go)))
-  (let ((spins 0)
-        (deadline nil))
-    (declare (type fixnum spins))
+  (let ((deadline nil))
     (loop
-      ;; The spin reads the slot without the lock, which the standard
-      ;; does not promise to show another thread's write; the slow phase
-      ;; below reads it under the lock, which does.
-      (let ((signal (if (< spins +barrier-spins+)
-                        (gate-signal gate)
-                        (bordeaux-threads:with-lock-held ((gate-lock gate))
-                          (gate-signal gate)))))
+      ;; The burst reads the slot without the lock, which the standard
+      ;; does not promise to show another thread's write; the read that
+      ;; follows it is made under the lock, which does.
+      (dotimes (i +barrier-spins+)
+        (let ((signal (gate-signal gate)))
+          (when signal
+            (return-from await-gate signal))))
+      (let ((signal (bordeaux-threads:with-lock-held ((gate-lock gate))
+                      (gate-signal gate))))
         (when signal
           (return signal)))
-      (cond ((< spins +barrier-spins+)
-             (incf spins))
-            (t
-             ;; The other workers are slow to arrive: stop burning a
-             ;; processor, and do not wait for ever.
-             (bordeaux-threads:thread-yield)
-             (let ((now (get-internal-real-time)))
-               (cond ((null deadline)
-                      (setf deadline
-                            (+ now (* +barrier-seconds+
-                                      internal-time-units-per-second))))
-                     ((> now deadline)
-                      (return :abort)))))))))
+      (bordeaux-threads:thread-yield)
+      ;; Do not wait for ever.
+      (let ((now (get-internal-real-time)))
+        (cond ((null deadline)
+               (setf deadline
+                     (+ now (* +barrier-seconds+
+                               internal-time-units-per-second))))
+              ((> now deadline)
+               (return :abort)))))))
 
 (defun finish-worker (worker gate)
   "Mark WORKER as done and tell the property's thread.  A worker that
@@ -971,8 +1012,9 @@ the branches one after another, and no race would ever show."
 
 (defun run-branch (worker gate context package)
   "Run the steps of WORKER's branch: resolve the arguments from the
-prefix's results and the branch's own, execute, record.  No model function
-is called here (D9).  Before every command the worker looks whether its
+prefix's results and the branch's own, execute, record.  Of the model, only
+the functions named in the symbolic calls of the arguments are called here,
+by `branch-command` (D9).  Before every command the worker looks whether its
 run was cancelled, and ends if so: a branch that outlives its run starts
 nothing on a context that is being cleaned up."
   (let ((environment (worker-environment worker))
@@ -1517,9 +1559,12 @@ complete execution in its own
 `st:call-with-context`: the prefix runs as in a sequential run; then one
 thread per branch starts from a barrier, inside `st:call-in-worker` and
 with `st:*context*` bound, resolves its arguments from the results of the
-prefix and its own, calls `st:execute` and records the results.  No model
-function runs in a thread.  When the threads have finished, the model is
-asked for an order of the branch commands that explains what they
+prefix and its own, calls `st:execute` and records the results.  No
+function of the model protocol runs in a thread.  A function named in a
+`st:call` among the arguments of a branch command does: the thread calls
+it where it resolves the arguments, and when it signals there the case
+fails with a specification error.  When the threads have finished, the
+model is asked for an order of the branch commands that explains what they
 returned, with `st:precondition`, `st:postcondition`, `st:next-state` and
 `st:invariant`; if there is none, the case fails with the signature detail
 \(:NO-INTERLEAVING).  Any other failure of a threaded run, such as a prefix

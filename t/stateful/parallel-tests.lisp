@@ -424,6 +424,126 @@ branches were handed the same ticket."
           (true (par-valid-parallel-case-p repaired))
           (false (tc:pinned-value-less-p swapped repaired)))))))
 
+;;; Validation of a case whose repair moves steps that use variables.
+
+(st:defmodel par-chain ()
+  ((box :initform nil)
+   (sealed :initform nil)
+   (last :initform nil)))
+
+(st:defcommand par-chain-new (par-chain) ()
+  (:pre (null box))
+  (:run (list :box))
+  (:next :box result))
+
+;;; MARK and SEAL cannot run in parallel: after SEAL the precondition of
+;;; MARK is false.  The repair therefore moves a MARK into the prefix, and
+;;; MARK uses the result of NEW.
+(st:defcommand par-chain-mark (par-chain) ((in box))
+  (:pre (and box (not sealed)))
+  (:run (list :mark in))
+  (:next :last result))
+
+(st:defcommand par-chain-seal (par-chain) ((in box))
+  (:pre (and box (not sealed)))
+  (:run (list :seal in))
+  (:next :sealed t))
+
+(st:defcommand par-chain-open (par-chain) ((in box))
+  (:pre (and box sealed))
+  (:run (list :open in))
+  (:next :sealed nil))
+
+(st:defcommand par-chain-echo (par-chain) ((value last))
+  (:pre (and last t))
+  (:run value)
+  (:next :last result))
+
+(defun par-all-variables-bound-p (case)
+  "True when every step of CASE uses only results of the prefix steps
+before it and, in a branch, of the steps before it in that branch."
+  (flet ((bound-p (steps bound)
+           (loop for step across steps
+                 always (subsetp (st:variables-of (st:step-command step))
+                                 bound)
+                 do (push (st:var-id (st:step-var step)) bound))))
+    (let ((prefix (st:parallel-case-prefix case)))
+      (and (bound-p prefix '())
+           (every (lambda (branch) (bound-p branch (step-ids prefix)))
+                  (st:parallel-case-branches case))))))
+
+(define-test a-step-that-moves-into-the-prefix-keeps-its-variables
+  ;; In the order SEAL, MARK the precondition of MARK is false, so MARK
+  ;; moves into the prefix.  It uses the result of NEW there, and ECHO,
+  ;; which stays in its branch, uses the result of MARK.
+  (let* ((box (st:make-var 1))
+         (case (par-hand-case 'par-chain '(par-chain-new)
+                              `((par-chain-mark :in ,box)
+                                (par-chain-echo :value ,(st:make-var 2)))
+                              `((par-chain-seal :in ,box))))
+         (valid (st::validate-fit-parallel-case case (st::sequence-spec case))))
+    (is equal '(1 2) (step-ids (st:parallel-case-prefix valid)))
+    (is equal '((3) (4)) (mapcar #'step-ids (st:parallel-case-branches valid)))
+    (true (par-all-variables-bound-p valid))
+    (true (par-valid-parallel-case-p valid))
+    (is eq valid (st::validate-fit-parallel-case valid (st::sequence-spec case)))
+    ;; And so it runs, where a case with an unbound variable would be
+    ;; reported as an inconsistent model.
+    (multiple-value-bind (passed execution)
+        (st:run-parallel-commands valid :repeat 2)
+      (true passed)
+      (is eq :passed (st:parallel-execution-kind execution)))))
+
+(defvar *par-chain-repairs* nil
+  "Counts what the property PAR-CHAIN-VALIDATION saw: cases, cases whose
+validation moved a step into the prefix, and cases that lost a step.")
+
+(tc:defproperty par-chain-validation
+    ((cmds (st:commands 'par-chain))
+     (branch-count (gen:integer 2 3))
+     (cut (gen:integer 0 8))
+     (deal (gen:list (gen:integer 0 2) :min-length 8 :max-length 8))
+     (keep (gen:list (gen:integer 0 5) :min-length 60 :max-length 60)))
+  ;; What a shrink candidate looks like: a valid sequence with some steps
+  ;; deleted, its last steps dealt to branches without regard to what
+  ;; they need.
+  (let* ((steps (loop for step across (st:sequence-steps cmds)
+                      for chance in keep
+                      unless (zerop chance)
+                        collect step))
+         (tail-length (min cut (length steps) (st::tail-limit branch-count)))
+         (prefix (butlast steps tail-length))
+         (branches (make-list branch-count :initial-element '()))
+         (spec (st::sequence-spec cmds)))
+    (loop for step in (last steps tail-length)
+          for index in deal
+          do (push step (nth (mod index branch-count) branches)))
+    (let* ((case (st::make-parallel-case spec (st::sequence-size cmds) prefix
+                                         (mapcar #'reverse branches)))
+           (valid (st::validate-fit-parallel-case case spec)))
+      (incf (first *par-chain-repairs*))
+      (when (> (st::parallel-case-prefix-length valid) (length prefix))
+        (incf (second *par-chain-repairs*)))
+      (when (< (st:sequence-length valid) (st:sequence-length case))
+        (incf (third *par-chain-repairs*)))
+      (and (tc:is (st::sequence-validated valid))
+           (tc:is (par-all-variables-bound-p valid))
+           (tc:is (par-valid-parallel-case-p valid))
+           (tc:is (not (tc:pinned-value-less-p case valid)))
+           ;; Validation has nothing to add to its own result.
+           (tc:is (eq valid (st::validate-fit-parallel-case valid spec)))))))
+
+(define-test every-validated-case-has-all-its-variables-bound
+  (let* ((*par-chain-repairs* (list 0 0 0))
+         (result (quiet-check 'par-chain-validation :seed 3 :cases 1500)))
+    (true (tc:result-passed-p result))
+    ;; The cases that matter were among them: a step moved into the
+    ;; prefix, and a step was dropped.
+    (destructuring-bind (cases moved dropped) *par-chain-repairs*
+      (true (<= 1500 cases))
+      (true (< 100 moved))
+      (true (< 100 dropped)))))
+
 ;;; ------------------------------------------------------------------
 ;;; The race
 ;;; ------------------------------------------------------------------
@@ -619,6 +739,14 @@ when a single branch has work."
     (true (contains-p "in 501 of 1000 threaded runs the branches ran one after another"
                       (text :cases 100 :runs 1000 :disjoint 501)))))
 
+(defun par-allocation-measurable-p ()
+  "True when a bound on allocation says something about the library: on
+SBCL, and unless the compiler policy is restricted.  With a minimum for
+SAFETY or DEBUG the compiler boxes 64-bit values that it otherwise keeps
+in registers, and code that allocates nothing allocates."
+  #+sbcl (null (sb-ext:restrict-compiler-policy))
+  #-sbcl nil)
+
 (define-test the-jitter-pauses-allocate-nothing-and-end
   ;; A worker draws right after the barrier; see ST::PREPARE-BRANCH.
   (let ((jitter (st::make-jitter :yield (st::jitter-seed 1 1 0))))
@@ -632,16 +760,59 @@ when a single branch has work."
     ;; No allocation: 200,000 draws that made a bignum each would cons
     ;; 3 MB and more.  The count of the implementation is coarse, hence
     ;; the margin.
-    (let ((before (tc::bytes-consed)))
-      (dotimes (i 200000)
-        (st::jitter-spin jitter (logand 15 (st::jitter-draw jitter))))
-      (true (< (- (tc::bytes-consed) before) 1000000)))
+    (flet ((consed ()
+             (let ((before (tc::bytes-consed)))
+               (dotimes (i 200000)
+                 (st::jitter-spin jitter (logand 15 (st::jitter-draw jitter))))
+               (- (tc::bytes-consed) before))))
+      (if (par-allocation-measurable-p)
+          (true (< (consed) 1000000))
+          (skip "Allocation is measured on SBCL with an unrestricted compiler policy."
+            (true (< (consed) 1000000)))))
+    ;; The spin leaves any 32-bit value in the generator.
+    (st::jitter-spin jitter #xFFFFFF)
+    (of-type (unsigned-byte 32) (st::jitter-sink jitter))
+    (is = #xFFFFFFFF (setf (st::jitter-sink jitter) #xFFFFFFFF))
     ;; Every mode returns.
     (dotimes (i 2000)
       (st::jitter-pause jitter))
     (st::jitter-pause (st::make-jitter nil 0))
     (st::jitter-pause (st::make-jitter 0.00001 7))
     (is = 7 (st::jitter-state (st::make-jitter 0.00001 7)))))
+
+;;; The barrier
+
+(define-test the-barrier-opens-when-the-last-worker-arrives
+  ;; A worker that waits reads the barrier in bursts and yields between
+  ;; them.  A burst must stay a matter of microseconds: on a machine with
+  ;; one processor the other workers arrive only when this one yields.
+  (true (<= st::+barrier-spins+ 100000))
+  (par-without-leaked-threads
+    (flet ((waiter (gate results index)
+             (bt:make-thread (lambda ()
+                               (setf (svref results index)
+                                     (st::await-gate gate))))))
+      ;; Two workers wait, far longer than one burst of reads, and are
+      ;; still waiting; the third opens the barrier for all.
+      (let* ((gate (st::make-gate 3))
+             (results (vector nil nil nil))
+             (threads (list (waiter gate results 0) (waiter gate results 1))))
+        (true (par-wait-until (lambda () (= 2 (st::gate-arrived gate)))))
+        (sleep 0.05)
+        (is equalp #(nil nil nil) results)
+        (is eq :go (st::await-gate gate))
+        (mapc #'bt:join-thread threads)
+        (is equalp #(:go :go nil) results))
+      ;; A run that is cancelled releases its waiting workers, and those
+      ;; that arrive later.
+      (let* ((gate (st::make-gate 2))
+             (results (vector nil))
+             (thread (waiter gate results 0)))
+        (true (par-wait-until (lambda () (= 1 (st::gate-arrived gate)))))
+        (st::cancel-gate gate)
+        (bt:join-thread thread)
+        (is equalp #(:abort) results)
+        (is eq :abort (st::await-gate gate))))))
 
 ;;; The context in workers
 
@@ -1448,6 +1619,99 @@ when a single branch has work."
           (st:parallel-execution-kind (par-minimal-execution result)))
       (true (contains-p "The model cannot count to three."
                         (report-text failure))))))
+
+;;; Shrinking a case that carries a fault of the model.
+
+(st:defmodel par-prying ()
+  ((count :initform 0)))
+
+(st:defcommand par-pry-step (par-prying) ((x (gen:integer 0 100)))
+  (:weight 10)
+  (:run x)
+  (:next :count (1+ count)))
+
+;;; The model inspects a result, which is a variable when a case is
+;;; generated: a specification error.
+(st:defcommand par-pry-open (par-prying) ()
+  (:pre (> count 3))
+  (:run 1)
+  (:next :count (+ 1 result)))
+
+(tc:defproperty par-prying-sequential ((cmds (st:commands 'par-prying)))
+  (st:run-commands cmds))
+
+(tc:defproperty par-prying-parallel ((cmds (st:parallel-commands 'par-prying)))
+  (st:run-parallel-commands cmds))
+
+(define-test a-parallel-case-with-a-fault-of-the-model-shrinks
+  (par-without-leaked-threads
+    (let* ((sequential (par-check 'par-prying-sequential :seed 7))
+           (parallel (par-check 'par-prying-parallel :seed 7))
+           (failure (tc:result-failure parallel))
+           (original (par-original-parallel-case parallel))
+           (minimal (par-minimal-parallel-case parallel)))
+      (false (tc:result-passed-p parallel))
+      (is equal (tc:failure-signature (tc:result-failure sequential))
+          (tc:failure-signature failure))
+      (is eq :specification-error (first (second (tc:failure-signature failure))))
+      ;; The case was longer than it had to be, and is no longer: four
+      ;; steps make the precondition of OPEN true, with the smallest
+      ;; arguments.  The sequential shrinker gets as far.
+      (true (< 5 (st:sequence-length original)))
+      (is equal (calls (minimal-sequence sequential)) (calls minimal))
+      (is equal '((par-pry-step 0) (par-pry-step 0) (par-pry-step 0)
+                  (par-pry-step 0) (par-pry-open))
+          (calls minimal))
+      ;; It still carries a fault, at its last step, and has no branches.
+      (true (st:sequence-fault minimal))
+      (is eq (svref (st:sequence-steps minimal) 4)
+          (st:sequence-fault-step minimal))
+      (is equal '(() ()) (par-branch-names minimal))
+      (is eq :sequential
+          (st:parallel-execution-kind (par-minimal-execution parallel))))))
+
+;;; A fault that only the interleaving check meets: the precondition of
+;;; FIRE signals in the order that has it before ARM, an order in which no
+;;; sequence is generated.  The case carries it without a faulty step.  A
+;;; candidate without ARM meets the fault in its sequential validation,
+;;; and is the smaller case with the same failure.
+
+(st:defmodel par-fuse ()
+  ((armed :initform nil)
+   (noise :initform 0)))
+
+(st:defcommand par-fuse-hum (par-fuse) ((x (gen:integer 0 100)))
+  (:weight 3)
+  (:run x)
+  (:next :noise (1+ noise)))
+
+(st:defcommand par-fuse-arm (par-fuse) ()
+  (:pre (not armed))
+  (:run :armed)
+  (:next :armed t))
+
+(st:defcommand par-fuse-fire (par-fuse) ()
+  (:weight (if armed 1 0))
+  (:pre (or armed (error "The fuse is not armed.")))
+  (:run :fired))
+
+(tc:defproperty par-fuse-parallel ((cmds (st:parallel-commands 'par-fuse)))
+  (st:run-parallel-commands cmds))
+
+(define-test a-fault-met-in-the-interleaving-check-shrinks
+  (par-without-leaked-threads
+    (let* ((result (par-check 'par-fuse-parallel :seed 7))
+           (failure (tc:result-failure result))
+           (original (par-original-parallel-case result))
+           (minimal (par-minimal-parallel-case result)))
+      (false (tc:result-passed-p result))
+      (is eq :specification-error (first (second (tc:failure-signature failure))))
+      (true (st:sequence-fault original))
+      (false (st:sequence-fault-step original))
+      (true (< 2 (st:sequence-length original)))
+      (is equal '(par-fuse-fire) (command-names minimal))
+      (true (st:sequence-fault minimal))
+      (true (contains-p "The fuse is not armed." (report-text failure))))))
 
 
 ;;; ------------------------------------------------------------------

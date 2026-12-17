@@ -2420,9 +2420,12 @@ that was the rule.  Every run is a complete execution in its own
 `st:call-with-context`: the prefix runs as in a sequential run; then one
 thread per branch starts from a barrier, inside `st:call-in-worker` and with
 `st:*context*` bound, resolves its arguments from the results of the prefix
-and its own, calls `st:execute` and records the results.  No model function
-runs in a thread.  When the threads have finished, the model is asked for an
-order of the branch commands that explains what they returned, with
+and its own, calls `st:execute` and records the results.  No function of the
+model protocol runs in a thread.  A function named in a `st:call` among the
+arguments of a branch command does: the thread calls it where it resolves the
+arguments, and when it signals there the case fails with a specification
+error.  When the threads have finished, the model is asked for an order of the
+branch commands that explains what they returned, with
 `st:precondition`, `st:postcondition`, `st:next-state` and `st:invariant`; if
 there is none, the case fails with the signature detail (:NO-INTERLEAVING).
 Any other failure of a threaded run, such as a prefix step that fails there or

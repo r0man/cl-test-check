@@ -1877,9 +1877,14 @@ its own, all at the same time.
    that order. If the model accepts no order, the system did something that
    no sequential execution can do.
 
-No model function runs in the threads. The threads only call the system
-and record results; the model is consulted afterwards. This is why a
-command's `:run` cannot see the model state.
+The model's `:pre`, `:next`, `:post` and invariant never run in the
+threads. The threads only call the system and record results; the model is
+consulted afterwards. This is why a command's `:run` cannot see the model
+state. The one piece of model code a thread does call is a function named
+in `st:call` (section 5.4) among the arguments of a branch command: the
+thread makes that call when it resolves the arguments, just before the
+command runs. Such a function has to be pure anyway; in a parallel
+property it must also be safe to call from several threads at once.
 
 A parallel case is generated so that it is valid in every order: no branch
 uses a result of the other branch, and every precondition holds in every
