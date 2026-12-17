@@ -271,13 +271,32 @@ Returns COMMAND."
   (record-registration model command nil)
   command)
 
+(defvar *registrations-version* 0
+  "Counts the changes to `*registrations*`.  What is computed from the
+registrations and kept, such as the functions a model mocks, is computed
+again when it changes.")
+
 (defun record-registration (model command weight)
+  (incf *registrations-version*)
   (let ((entry (assoc command (gethash model *registrations*))))
     (if entry
         (setf (cdr entry) weight)
         (setf (gethash model *registrations*)
               (append (gethash model *registrations*)
                       (list (cons command weight)))))))
+
+(defun forget-registration (model command)
+  "Drop what is recorded about the command class named COMMAND for the
+model class named MODEL: a registration, a weight or a removal.  Unlike
+`st:unregister-command` nothing is left behind that hides an inherited
+registration."
+  (incf *registrations-version*)
+  (let ((entries (remove command (gethash model *registrations*)
+                         :key #'car)))
+    (if entries
+        (setf (gethash model *registrations*) entries)
+        (remhash model *registrations*)))
+  command)
 
 (defun registered-commands (model)
   "The commands of a model class, as a fresh list of (COMMAND-NAME . WEIGHT).

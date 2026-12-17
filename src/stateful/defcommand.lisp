@@ -174,25 +174,66 @@ would redefine something `st:defcommand` does not own."
   ;; yet; the commands of that file are noted as they are expanded.
   (let ((noted (gethash function-name *command-functions*)))
     (when (and noted (not (eq noted model)))
-      (function-owner-error function-name command noted))))
+      (function-owner-error function-name command noted model))))
 
 (defun note-command-function (function-name model)
   "Remember that FUNCTION-NAME is the function of a command of MODEL."
   (setf (gethash function-name *command-functions*) model))
 
-(defun function-owner-error (function-name command owner)
-  "Signal the error for a `st:defcommand` COMMAND whose function
+(defun move-command-function (function-name command owner model)
+  "Make FUNCTION-NAME, the function of a command of the model OWNER, the
+function of the command COMMAND of MODEL, and take COMMAND from OWNER."
+  (setf (gethash function-name *command-functions*) model
+        (get function-name 'command-model) model)
+  (when (assoc command (gethash owner *registrations*))
+    (forget-registration owner command))
+  function-name)
+
+(defun function-owner-error (function-name command owner &optional model)
+  "Signal the error for a `st:defcommand` COMMAND of MODEL whose function
 FUNCTION-NAME belongs to a command of the model OWNER, or, when OWNER is
-NIL, to other code."
-  (definition-error
-   "ST:DEFCOMMAND ~S would redefine the function ~S, which ~:[is already ~
-defined by other code~;belongs to a command of the model ~:*~S~].  It only ~
-ever redefines the function of a command of the same model.  Do one of ~
-these:~%  ~
+NIL, to other code.  In the first case the `st:move-command` restart gives
+the function to MODEL and returns."
+  (flet ((fail ()
+           (definition-error
+            "ST:DEFCOMMAND ~S would redefine the function ~S, which ~:[is ~
+already defined by other code~;belongs to a command of the model ~:*~S~].  ~
+It only ever redefines the function of a command of the same model.  Do ~
+one of these:~%  ~
 1. give the command's function another name: (:function name);~%  ~
 2. rename the command~:*~:[~;; two models in one package need distinct ~
-command names~]."
-   command function-name owner))
+command names~]~:*~:[~;;~%  ~
+3. if the command has moved to another model, or its model was renamed: ~
+choose the ST:MOVE-COMMAND restart, or evaluate (st:remove-command '~S) ~
+or (st:remove-model '~S) before the form~]."
+            command function-name owner command owner)))
+    (if (and owner model)
+        (restart-case (fail)
+          (move-command ()
+            :report (lambda (stream)
+                      (format stream "Move the command to the model ~S: ~
+take it and its function ~S from the model ~S."
+                              model function-name owner))
+            (move-command-function function-name command owner model)))
+        (fail))))
+
+(defun move-command (&optional condition)
+  "Invoke the `st:move-command` restart of a `st:command-definition-error`
+and so accept a `st:defcommand` form whose command belonged to another
+model: the command and its function are taken from the old model and
+defined for the new one.  Returns NIL when there is no such restart.
+
+  (handler-bind ((st:command-definition-error #'st:move-command))
+    (load \"model.lisp\"))
+
+The restart is there when the function of the command belongs to a command
+of another model, which is the case after the command was moved or its
+model renamed in the source, and also when two models in one package have
+a command of the same name, where it must not be chosen.  CONDITION, when
+given, is the error the restart belongs to."
+  (let ((restart (find-restart 'move-command condition)))
+    (when restart
+      (invoke-restart restart))))
 
 (defun check-function-owner (function-name model command)
   "Signal an error when FUNCTION-NAME is defined in this image by anything
@@ -204,7 +245,7 @@ defined earlier in the same file exists only by then."
                  (special-operator-p function-name))
              (not (eq model (get function-name 'command-model))))
     (function-owner-error function-name command
-                          (get function-name 'command-model))))
+                          (get function-name 'command-model) model)))
 
 (defvar *generated-methods* (make-hash-table :test 'eq)
   "Command name -> the methods the clauses of its `st:defcommand` made.")
@@ -268,6 +309,77 @@ ST:DEFCOMMAND binds to the result of the command in :NEXT and :POST.  ~
 Rename the ~A~:[~; of the model ~S~]."
          command (string/= "argument" (kind name)) (kind name) name
          (kind name) (string= "slot" (kind name)) model)))))
+
+;;; ------------------------------------------------------------------
+;;; Removing commands and models
+;;; ------------------------------------------------------------------
+
+(defun remove-command (command)
+  "Remove the command class named COMMAND from every model and forget what
+`st:defcommand` recorded about it, so that the name can be defined again
+for another model without a new image.  Returns COMMAND.
+
+The command is unregistered wherever it is registered, the methods made
+from the clauses of its `st:defcommand` are removed, its callouts are
+forgotten, and the function `st:defcommand` defined for it is made unbound.
+A function that `st:defcommand` did not define is left alone.  The class
+stays defined, so that cases which hold instances can still be printed.
+A command that is not known is not an error."
+  (check-type command symbol)
+  (let ((function (and (find-class command nil)
+                       (ignore-errors
+                        (command-function-name
+                         (command-prototype command)))))
+        (models (loop for model being the hash-keys of *registrations*
+                        using (hash-value entries)
+                      when (assoc command entries)
+                        collect model)))
+    (dolist (model models)
+      (forget-registration model command))
+    (remove-generated-methods command)
+    (remhash command *generated-methods*)
+    (when (fboundp 'register-callouts)
+      (funcall 'register-callouts command '()))
+    (when (and function (symbolp function) (get function 'command-model))
+      (remhash function *command-functions*)
+      (remprop function 'command-model)
+      (fmakunbound function)))
+  command)
+
+(defun remove-model (model)
+  "Forget the model class named MODEL: its registrations, the commands
+`st:defcommand` defined for it, see `st:remove-command`, and the slot names
+`st:defmodel` recorded.  Returns MODEL.
+
+This is for a model that was renamed or deleted in the source: afterwards
+its commands can be defined for another model.  A command that was only
+registered for MODEL with `st:register-command` is unregistered and
+otherwise kept.  The class stays defined; subclasses keep what they
+registered themselves.  A model that is not known is not an error."
+  (check-type model symbol)
+  (loop for (command) in (copy-list (gethash model *registrations*))
+        for function = (and (find-class command nil)
+                            (ignore-errors
+                             (command-function-name
+                              (command-prototype command))))
+        do (if (and function (symbolp function)
+                    (eq model (get function 'command-model)))
+               (remove-command command)
+               (forget-registration model command)))
+  ;; What a compilation noted without loading it.
+  (loop for function being the hash-keys of *command-functions*
+          using (hash-value owner)
+        when (eq owner model)
+          collect function into noted
+        finally (dolist (function noted)
+                  (remhash function *command-functions*)
+                  (when (eq model (get function 'command-model))
+                    (remprop function 'command-model)
+                    (fmakunbound function))))
+  (remhash model *registrations*)
+  (remhash model *model-records*)
+  (incf *registrations-version*)
+  model)
 
 ;;; ------------------------------------------------------------------
 ;;; Arguments
@@ -398,7 +510,13 @@ name is not a symbol of the current package, when the function is already
 defined by anything but a command of the same model, when an argument has
 the name of a slot, or when a slot or an argument is named RESULT or
 `st:state`.  The ownership of the function is checked again when the
-compiled form is loaded."
+compiled form is loaded.
+
+A command cannot silently change its model: when the function belongs to a
+command of another model, the error offers the `st:move-command` restart,
+which takes the command from that model and goes on.  That is the way to
+move a command or to rename its model in a running image; so are
+`st:remove-command` and `st:remove-model` before the form."
   (check-type name symbol)
   (check-type model symbol)
   (let* ((clauses (parse-command-clauses name clauses))
@@ -490,21 +608,22 @@ real system."
                    ',function-name)
                  (register-command ',model ',name)
                  ;; The arguments, drawn in sequence (D20).
-                 (defmethod arguments ((,state-variable ,model)
-                                       (,command-variable ,name))
-                   ,(with-slots-bound
-                      `((gen:make-generator
-                         (lambda (,source ,size)
-                           (declare (ignorable ,source ,size))
-                           (let* ,(loop for argument in argument-names
-                                        for form in argument-forms
-                                        collect `(,argument
-                                                  (draw-argument
-                                                   ,form ,source ,size)))
-                             (declare (ignorable ,@argument-names))
-                             (list ,@(loop for argument in argument-names
-                                           collect (slot-key argument)
-                                           collect argument))))))))
+                 ,(generated
+                   `(defmethod arguments ((,state-variable ,model)
+                                          (,command-variable ,name))
+                      ,(with-slots-bound
+                         `((gen:make-generator
+                            (lambda (,source ,size)
+                              (declare (ignorable ,source ,size))
+                              (let* ,(loop for argument in argument-names
+                                           for form in argument-forms
+                                           collect `(,argument
+                                                     (draw-argument
+                                                      ,form ,source ,size)))
+                                (declare (ignorable ,@argument-names))
+                                (list ,@(loop for argument in argument-names
+                                              collect (slot-key argument)
+                                              collect argument)))))))))
                  ,@(when (assoc :weight clauses)
                      (list (generated
                             `(defmethod weight ((,state-variable ,model)

@@ -1604,6 +1604,12 @@ anything but a command of the same model, when an argument has the name of a
 slot, or when a slot or an argument is named RESULT or `st:state`.  The
 ownership of the function is checked again when the compiled form is loaded.
 
+A command cannot silently change its model: when the function belongs to a
+command of another model, the error offers the `st:move-command` restart,
+which takes the command from that model and goes on.  That is the way to move
+a command or to rename its model in a running image; so are
+`st:remove-command` and `st:remove-model` before the form.
+
 **`st:state`** — symbol bound by `st:defcommand`
 
 Inside the `:pre`, `:next`, `:post` and `:weight` clauses and the argument
@@ -1639,6 +1645,49 @@ Attach the command class named COMMAND to the model class named MODEL.
 **`(st:unregister-command model command)`** — function
 
 Remove the command class named COMMAND from the model class named MODEL.
+
+**`(st:remove-command command)`** — function
+
+Remove the command class named COMMAND from every model and forget what
+`st:defcommand` recorded about it, so that the name can be defined again for
+another model without a new image.  Returns COMMAND.
+
+The command is unregistered wherever it is registered, the methods made from
+the clauses of its `st:defcommand` are removed, its callouts are forgotten,
+and the function `st:defcommand` defined for it is made unbound.  A function
+that `st:defcommand` did not define is left alone.  The class stays defined,
+so that cases which hold instances can still be printed.  A command that is
+not known is not an error.
+
+**`(st:remove-model model)`** — function
+
+Forget the model class named MODEL: its registrations, the commands
+`st:defcommand` defined for it, see `st:remove-command`, and the slot names
+`st:defmodel` recorded.  Returns MODEL.
+
+This is for a model that was renamed or deleted in the source: afterwards its
+commands can be defined for another model.  A command that was only registered
+for MODEL with `st:register-command` is unregistered and otherwise kept.  The
+class stays defined; subclasses keep what they registered themselves.  A model
+that is not known is not an error.
+
+**`(st:move-command &optional condition)`** — function, and the restart it invokes
+
+Invoke the `st:move-command` restart of a `st:command-definition-error` and so
+accept a `st:defcommand` form whose command belonged to another model: the
+command and its function are taken from the old model and defined for the new
+one.  Returns NIL when there is no such restart.
+
+```lisp
+(handler-bind ((st:command-definition-error #'st:move-command))
+  (load "model.lisp"))
+```
+
+The restart is there when the function of the command belongs to a command of
+another model, which is the case after the command was moved or its model
+renamed in the source, and also when two models in one package have a command
+of the same name, where it must not be chosen.  CONDITION, when given, is the
+error the restart belongs to.
 
 **`(st:registered-commands model)`** — function
 
@@ -2702,8 +2751,9 @@ the (:callouts ...) clause of `st:defcommand`.  NAME names the callout;
 mock.  A PATTERN is a form whose value the argument must equal, or `st:_` for
 any argument; `&REST` before the last pattern lets it stand for all further
 arguments.  ANSWER is a form: when it yields a generator the answer is drawn
-from it, with the step's arguments and from the step's buffer, and any other
-value is the answer itself.  The options are (:when FORM), which makes the
+from it, with the step's arguments and from the step's buffer, and kept with
+the step; any other value is the answer itself, and is computed again from the
+arguments whenever they change, as in (* 2 amount).  The options are (:when FORM), which makes the
 call expected only when FORM is true, and (:times FORM), which expects the
 call that many times and makes the answer the list of the answers in call
 order.
@@ -2716,13 +2766,42 @@ inspected; answers are real values.
 While a command of the model runs, every function that a callout of any of the
 model's commands names is mocked, so a call that no callout of the running
 step expects fails the step as an unexpected call, also in a command that has
-no callouts.  A function that has no method made by `st:defmock` is mocked by
-replacing its global definition, which a call compiled inline does not see.  A
-stand-in whose body only signals, such as (defun create-charge (account
-amount) (error "not in tests")), tells the compiler that the function never
-returns, and compiled callers in the same file may then fail when the mock
-does return; declaim its type first: (declaim (ftype (function (t t) t)
+no callouts.  The functions are known before the first case runs: the form
+records them when it is reached, and the library asks every `st:callouts`
+method of the model once, with the class prototypes.  A method that reads the
+state or the command before it reaches this form, or that builds its callouts
+in another way, cannot be asked like that; name its functions with a method on
+`st:mocked-functions`.
+
+A function that has no method made by `st:defmock` is mocked by replacing its
+global definition, which a call compiled inline does not see.  A stand-in
+whose body only signals, such as (defun create-charge (account amount) (error
+"not in tests")), tells the compiler that the function never returns, and
+compiled callers in the same file then fail with "Function CREATE-CHARGE
+declared to return NIL returned 1 value" when the mock does return; declaim it
+first: (declaim (notinline create-charge) (ftype (function (t t) t)
 create-charge)).
+
+**`(st:mocked-functions model)`** — generic function
+
+The names of functions that are mocked while any command of MODEL runs, in
+addition to those the callouts of its commands name.  MODEL is the class
+prototype; the default is the empty list.
+
+The library finds the functions to mock by itself for the (:callouts ...)
+clauses of `st:defcommand` and for an `st:callouts` method whose body is an
+`st:expected-calls` form.  A method that computes its callouts in another way,
+or that reads the state or the command before it reaches `st:expected-calls`,
+cannot be asked before a case runs; name its functions here, so that no
+command of the model reaches the real function:
+
+```lisp
+(defmethod st:mocked-functions ((model shop))
+  '(payments:create-charge))
+```
+
+A call of such a function that no callout of the running step expects fails
+the step as an unexpected call.
 
 **`st:_`** — symbol macro
 

@@ -467,6 +467,111 @@ afterwards."
 (st:defmodel redefined-model ()
   ((n :initform 0)))
 
+;;; Moving and removing
+
+(st:defmodel moving-origin ()
+  ((n :initform 0)))
+
+(st:defmodel moving-target ()
+  ((n :initform 0)))
+
+(define-test a-command-moves-to-another-model-through-a-restart
+  (let ((*package* (find-package '#:test.check.stateful.tests))
+        (form '(st:defcommand moving (moving-target) ((by 2))
+                (:run (list :target by)))))
+    (st:remove-command 'moving)
+    (eval '(st:defcommand moving (moving-origin) ()
+            (:pre (< n 0)) (:weight 3)
+            (:run :origin)))
+    (is equal '((moving . 1)) (st:registered-commands 'moving-origin))
+    (false (st:precondition (make-instance 'moving-origin)
+                            (st:make-command 'moving '())))
+    ;; Without the restart the form is refused, and the text names it.
+    (let ((text (definition-error-text form)))
+      (true (contains-p "belongs to a command of the model MOVING-ORIGIN" text))
+      (true (contains-p "ST:MOVE-COMMAND restart" text))
+      (true (contains-p "(st:remove-command 'MOVING)" text))
+      (true (contains-p "(st:remove-model 'MOVING-ORIGIN)" text)))
+    (is eq :origin (funcall 'moving))
+    (is equal '((moving . 1)) (st:registered-commands 'moving-origin))
+    ;; With it the command and its function change their model.
+    (handler-bind ((st:command-definition-error #'st:move-command))
+      (eval form))
+    (is equal '(:target 2) (funcall 'moving 2))
+    (is equal '() (st:registered-commands 'moving-origin))
+    (is equal '((moving . 1)) (st:registered-commands 'moving-target))
+    ;; The methods the old clauses made are gone.
+    (true (st:precondition (make-instance 'moving-origin)
+                           (st:make-command 'moving '(:by 1))))
+    (is eql 0 (st:weight (make-instance 'moving-origin)
+                         (st:command-prototype 'moving)))
+    (is equal '(:by 2)
+        (gen:generate (st:arguments (make-instance 'moving-target)
+                                    (st:command-prototype 'moving))))
+    ;; From now on the form is accepted as it stands.
+    (false (definition-error-text form))
+    ;; A function of other code is never taken: there is no such restart.
+    (let ((restarts '()))
+      (handler-case
+          (handler-bind ((st:command-definition-error
+                           (lambda (condition)
+                             (setf restarts
+                                   (list (find-restart 'st:move-command
+                                                       condition))))))
+            (macroexpand-1 '(st:defcommand application-function
+                             (moving-target) ()
+                             (:run 1))))
+        (st:command-definition-error () nil))
+      (is equal '(nil) restarts))
+    (is eq nil (st:move-command))
+    (st:remove-command 'moving)))
+
+(define-test a-command-and-a-model-are-removed
+  (let ((*package* (find-package '#:test.check.stateful.tests)))
+    (eval '(st:defmodel removable-model ()
+            ((n :initform 0))))
+    (eval '(st:defcommand removable (removable-model) ()
+            (:pre (< n 0))
+            (:run :old)))
+    (eval '(st:defcommand removable-too (removable-model) ()
+            (:function run-removable-too)
+            (:run :old)))
+    (eval '(defclass removable-by-hand (st:command) ()))
+    (st:register-command 'removable-model 'removable-by-hand)
+    (is equal '(removable removable-too removable-by-hand)
+        (mapcar #'car (st:registered-commands 'removable-model)))
+    ;; One command: afterwards another model may define it.
+    (is eq 'removable (st:remove-command 'removable))
+    (false (fboundp 'removable))
+    (is equal '(removable-too removable-by-hand)
+        (mapcar #'car (st:registered-commands 'removable-model)))
+    (true (st:precondition (make-instance 'removable-model)
+                           (make-instance 'removable)))
+    (false (definition-error-text
+            '(st:defcommand removable (moving-target) () (:run :new))))
+    (eval '(st:defcommand removable (moving-target) () (:run :new)))
+    (is eq :new (funcall 'removable))
+    ;; The model: the commands DEFCOMMAND made for it go with it, and a
+    ;; command that was registered by hand is only unregistered.
+    (is eq 'removable-model (st:remove-model 'removable-model))
+    (false (fboundp 'run-removable-too))
+    (is equal '() (st:registered-commands 'removable-model))
+    (true (find-class 'removable-by-hand nil))
+    (is equal '(removable)
+        (mapcar #'car (st:registered-commands 'moving-target)))
+    (false (definition-error-text
+            '(st:defcommand removable-too (moving-target) ()
+              (:function run-removable-too)
+              (:run :new))))
+    ;; A function that DEFCOMMAND did not define stays.
+    (is eq 'removable-by-hand (st:remove-command 'removable-by-hand))
+    (is eq :application (application-function))
+    ;; What is not known is no error.
+    (is eq 'never-defined (st:remove-command 'never-defined))
+    (is eq 'never-defined (st:remove-model 'never-defined))
+    (st:remove-command 'removable)
+    (is equal '() (st:registered-commands 'moving-target))))
+
 (define-test redefining-a-command-replaces-it
   ;; Evaluating a DEFCOMMAND again without a clause removes the method the
   ;; clause made.

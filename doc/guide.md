@@ -2095,7 +2095,11 @@ each in the way that fits:
   this way, hence the `notinline` declaration. The `ftype` declaration is
   needed for a stand-in like this one, whose body only signals: without
   it the compiler concludes that the function never returns, and compiled
-  callers in the same file can fail when the mock does return.
+  callers in the same file fail when the mock does return. On SBCL the
+  error reads `Function CREATE-CHARGE declared to return NIL returned 1
+  value`, and it may show only under `(debug 3)`, where the call is no
+  longer a tail call. Write both declarations before every function you
+  mock by replacing it.
 - `send-mail` is a generic function called on a mailer object. For such a
   protocol, define a class of *mock objects* and give the system an
   instance. Nothing global is replaced, which is the better route when the
@@ -2150,7 +2154,9 @@ Each clause of `:callouts` is `(name (function pattern ...) answer option
   whose value the actual argument must equal, or `st:_` for any argument.
   The charge must be for exactly `amount`, to any account.
 - **`answer`** is a form. If its value is a generator, the answer is drawn
-  from it; otherwise the value is the answer. Here the gateway answers
+  from it and kept with the step; otherwise the value is the answer, and it
+  is computed again whenever the arguments change, so `(* 2 amount)`
+  follows `amount` through shrinking. Here the gateway answers
   `:ok` nine times out of ten and times out otherwise: `(st:signals
   'gateway-timeout)` is a generator of the answer that makes the mock
   signal a condition of that class. Since `gen:frequency` shrinks toward
@@ -2172,7 +2178,16 @@ the callout clauses and must not be inspected there, as in `:pre`.
 
 Outside `defcommand`, the callouts are a method on `st:callouts` whose
 value is built with `st:expected-calls`, and `(st:answer command 'charge)`
-reads an answer.
+reads an answer. Let the method's body be the `st:expected-calls` form:
+the library asks each such method once, before the first case, which
+functions it mocks. A method that reads the state or the command first, or
+builds its callouts in another way, cannot be asked ahead; then name the
+functions for the model, so that none of its commands reaches the real one:
+
+```lisp
+(defmethod st:mocked-functions ((model shop-model))
+  '(create-charge))
+```
 
 ### 7.3 A passing run and a bug
 
@@ -2326,9 +2341,10 @@ handles the error.
 ### 7.6 Rules of mocking
 
 - While a command of a model runs, every function that a callout of *any*
-  command of that model names is mocked. A call that the running step does
-  not expect fails the step as an unexpected call, also in a command that
-  has no `:callouts` clause.
+  command of that model names is mocked, from the first case on, and so is
+  every function a method on `st:mocked-functions` names for the model. A
+  call that the running step does not expect fails the step as an
+  unexpected call, also in a command that has no `:callouts` clause.
 - Outside a running command and outside `st:with-answers` the original
   function runs.
 - A function without a `st:defmock` method is mocked by replacing its
@@ -3055,6 +3071,14 @@ bound. Bound the depth with the size.
 **A command function cannot be defined.** See the messages in
 [4.4](#44-the-commands): shadow the symbol, rename the command, or give
 the function another name with `(:function name)`.
+
+**A command was moved to another model, or its model was renamed, and
+`defcommand` refuses it.** The image still holds the command of the old
+model, and `defcommand` never takes a function from another model
+silently. Choose the `st:move-command` restart of the error, or evaluate
+`(st:remove-command 'name)` or `(st:remove-model 'old-model)` first. To
+reload a whole file: `(handler-bind ((st:command-definition-error
+#'st:move-command)) (load "model.lisp"))`.
 
 **A mocked function is not replaced.** The call was inlined, or it goes
 through a reference taken before the run, such as a function object stored

@@ -35,6 +35,9 @@
    #:command-prototype
    #:register-command
    #:unregister-command
+   #:remove-command
+   #:remove-model
+   #:move-command
    #:registered-commands
    #:registered-weight
    ;; Command instances
@@ -232,6 +235,7 @@
    #:step-through
    ;; Mocking (5.8)
    #:expected-calls
+   #:mocked-functions
    #:mock
    #:defmock
    #:mock-call

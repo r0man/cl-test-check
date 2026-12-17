@@ -225,6 +225,36 @@
     (is eql 7 (eval `(st:with-context (tally :initial-state ,state)
                        ,(printed-form text))))))
 
+;;; Strings and characters in the forms of a report
+
+(st:defmodel report-greeter ()
+  ())
+
+(st:defcommand report-greet (report-greeter) ()
+  (:run  "Hello BOB")
+  (:post (tc:is (and (string= result "Hello World")
+                     (char= #\H (char result 0)))
+                "Name Was WRONG")))
+
+(tc:defproperty report-greeter-sequential
+    ((cmds (st:commands 'report-greeter)))
+  (st:run-commands cmds))
+
+(define-test a-report-prints-strings-and-characters-as-they-are
+  ;; Symbols are printed in lower case; a string or a character inside a
+  ;; form is not a symbol.
+  (let* ((*package* (find-package '#:test.check.stateful.tests))
+         (result (quiet-check 'report-greeter-sequential :seed 1 :cases 20))
+         (text (report-text (tc:result-failure result))))
+    (true (contains-p (format nil "(tc:is (and (string= result \"Hello ~
+World\") (char= #\\H (char result 0)))) was false: Name Was WRONG")
+                      text))
+    (false (contains-p "hello world" text))
+    (true (contains-p "; => \"Hello BOB\"" text))
+    (true (contains-p "The postcondition of report-greet does not hold."
+                      text))
+    (true (contains-p "(st:with-context (report-greeter) ...)" text))))
+
 ;;; A case inside a larger value
 
 (tc:defproperty tally-in-a-tuple

@@ -10,6 +10,12 @@
   ()
   (:documentation "The payment gateway did not answer."))
 
+;; A stand-in whose body only signals is known never to return: without
+;; the declarations a compiled caller in this file fails with "declared to
+;; return NIL returned 1 value" when the mock answers, at the latest under
+;; (debug 3), where the call is no tail call.
+(declaim (notinline create-charge)
+         (ftype (function (t t) t) create-charge))
 (defun create-charge (account amount)
   "The real payment gateway.  No test may reach it."
   (error "The real payment gateway was called: ~S ~S." account amount))
@@ -684,6 +690,8 @@ st:_ :news &rest st:_) :dropped :delivered) (summary (push-notice st:_ ~
 ;;; Replacing a global function
 ;;; ------------------------------------------------------------------
 
+(declaim (notinline fetch-rate)
+         (ftype (function (t) t) fetch-rate))
 (defun fetch-rate (currency)
   (error "The real rate service was called for ~S." currency))
 
@@ -1352,6 +1360,217 @@ different answers."
           (st::guarded-functions (st:make-command 'mock-wire-peek '())))
       (is equal '() (st:callouts (make-instance 'mock-wire-model)
                                  (st:make-command 'mock-forgetful '()))))))
+
+;;; ------------------------------------------------------------------
+;;; Hand-written callouts are mocked from the first case on
+;;; ------------------------------------------------------------------
+
+(defvar *mock-gate-real-calls* 0
+  "Counts the calls that reached the real MOCK-GATE.")
+
+(declaim (notinline mock-gate) (ftype (function (t) t) mock-gate))
+(defun mock-gate (request)
+  "The real gate.  No test may reach it."
+  (declare (ignore request))
+  (incf *mock-gate-real-calls*)
+  :real)
+
+(defclass mock-gate-model (st:model)
+  ())
+
+(defclass mock-gate-pass (st:command)
+  ()
+  (:documentation "Calls the gate, and expects the call."))
+
+(defclass mock-gate-sneak (st:command)
+  ()
+  (:documentation "Calls the gate without a callout."))
+
+(st:register-command 'mock-gate-model 'mock-gate-pass)
+(st:register-command 'mock-gate-model 'mock-gate-sneak)
+
+(defmethod st:callouts ((state mock-gate-model) (command mock-gate-pass))
+  (st:expected-calls (command)
+    (passed (mock-gate st:_) (gen:return :mocked))))
+
+(defmethod st:execute ((command mock-gate-pass) context)
+  (declare (ignore context))
+  (mock-gate :pass))
+
+(defmethod st:execute ((command mock-gate-sneak) context)
+  (declare (ignore context))
+  (handler-case (mock-gate :sneak)
+    (st:mock-failure () :refused)))
+
+(tc:defproperty mock-gate-sequential ((cmds (st:commands 'mock-gate-model)))
+  (st:run-commands cmds))
+
+(define-test hand-written-callouts-are-mocked-before-they-are-first-drawn
+  ;; The functions of an ST:EXPECTED-CALLS form are known before the
+  ;; callouts of any step were generated: a case that starts with the
+  ;; command without callouts must not reach the real function.
+  (st::note-callouts-changed)
+  (setf *mock-gate-real-calls* 0)
+  (let ((st::*command-callouts* (make-hash-table :test 'eq)))
+    (is equal '(mock-gate)
+        (st::guarded-functions (st:make-command 'mock-gate-sneak '())))
+    (let ((trace (st:execute-sequence
+                  (sequence-from-buffers 'mock-gate-model
+                                         '(mock-gate-sneak)))))
+      (is eq :unexpected-call
+          (st:trace-entry-verdict (st:execution-trace-failure trace)))))
+  (is eql 0 *mock-gate-real-calls*)
+  (loop for seed from 1 to 6
+        do (false (tc:result-passed-p
+                   (quiet-check 'mock-gate-sequential :seed seed :cases 30))))
+  (is eql 0 *mock-gate-real-calls*))
+
+(define-test registering-a-command-changes-what-a-model-mocks
+  (is equal '(mock-gate)
+      (st::guarded-functions (st:make-command 'mock-gate-sneak '())))
+  (unwind-protect
+       (progn
+         (st:unregister-command 'mock-gate-model 'mock-gate-pass)
+         (is equal '()
+             (st::guarded-functions (st:make-command 'mock-gate-sneak '()))))
+    (st:register-command 'mock-gate-model 'mock-gate-pass))
+  (is equal '(mock-gate)
+      (st::guarded-functions (st:make-command 'mock-gate-sneak '()))))
+
+;;; A callouts method that cannot be asked ahead: the model names the
+;;; functions.
+
+(defclass mock-gate-opaque-model (st:model)
+  ((open :initarg :open :initform t)))
+
+(defclass mock-gate-opaque-pass (st:command)
+  ())
+
+(defclass mock-gate-opaque-sneak (mock-gate-sneak)
+  ())
+
+(st:register-command 'mock-gate-opaque-model 'mock-gate-opaque-pass)
+(st:register-command 'mock-gate-opaque-model 'mock-gate-opaque-sneak)
+
+(defmethod st:callouts ((state mock-gate-opaque-model)
+                        (command mock-gate-opaque-pass))
+  ;; Reads the state first, and builds the entries by hand.
+  (when (slot-value state 'open)
+    (gen:return (list (list 'passed (list 'mock-gate 'st:_) :once
+                            (list :mocked))))))
+
+(defmethod st:execute ((command mock-gate-opaque-pass) context)
+  (declare (ignore context))
+  (mock-gate :pass))
+
+(defmethod st:mocked-functions ((model mock-gate-opaque-model))
+  '(mock-gate))
+
+(define-test a-model-names-the-functions-it-mocks
+  (setf *mock-gate-real-calls* 0)
+  (is equal '(mock-gate)
+      (st::guarded-functions (st:make-command 'mock-gate-opaque-sneak '())))
+  (let ((trace (st:execute-sequence
+                (sequence-from-buffers 'mock-gate-opaque-model
+                                       '(mock-gate-opaque-sneak)))))
+    (is eq :unexpected-call
+        (st:trace-entry-verdict (st:execution-trace-failure trace))))
+  (let ((trace (st:execute-sequence
+                (sequence-from-buffers 'mock-gate-opaque-model
+                                       '(mock-gate-opaque-pass)))))
+    (true (st:execution-trace-passed-p trace))
+    (is equal '(:mocked)
+        (mapcar #'st:trace-entry-result (st:execution-trace-entries trace))))
+  (is eql 0 *mock-gate-real-calls*)
+  ;; The default: a model names nothing.
+  (is equal '() (st:mocked-functions (st:model-prototype 'shop-model))))
+
+;;; ------------------------------------------------------------------
+;;; An answer that is no generator follows the arguments
+;;; ------------------------------------------------------------------
+
+(st:defmodel mock-double-model ()
+  ())
+
+(st:defcommand mock-double-pay (mock-double-model)
+    ((amount (gen:integer 1 100)))
+  (:callouts
+   (charge (mock-gate amount) (* 2 amount))
+   (stamps (mock-gate :stamp) (list amount) (:times 2))
+   (note (mock-gate :note) (gen:element '(:a :b))))
+  (:run  (list (mock-gate amount) (mock-gate :stamp) (mock-gate :stamp)
+               (mock-gate :note)))
+  (:post (tc:is= (list (* 2 amount) (list amount) (list amount) note)
+                 result)))
+
+(tc:defproperty mock-double-sequential
+    ((cmds (st:commands 'mock-double-model)))
+  (st:run-commands cmds))
+
+(define-test a-constant-answer-is-computed-from-the-current-arguments
+  ;; The step held the answers for an amount of 52; with an amount of 7,
+  ;; as after shrinking or ST:USE-ARGUMENTS, the constant answers are
+  ;; those of 7, and the generated one is kept.
+  (let ((held '((charge (mock-gate 52) :once (104))
+                (stamps (mock-gate :stamp) :times ((52) (52)))
+                (note (mock-gate :note) :once (:b)))))
+    (is equal '((charge (mock-gate 7) :once (14))
+                (stamps (mock-gate :stamp) :times ((7) (7)))
+                (note (mock-gate :note) :once (:b)))
+        (st::validated-callouts (make-instance 'mock-double-model)
+                                (st:make-command 'mock-double-pay
+                                                 '(:amount 7))
+                                held))
+    ;; Unchanged arguments keep the very list.
+    (is eq held
+        (st::validated-callouts (make-instance 'mock-double-model)
+                                (st:make-command 'mock-double-pay
+                                                 '(:amount 52))
+                                held)))
+  ;; Shrinking the amount never leaves a stale answer behind: the model's
+  ;; postcondition, which computes the answer anew, holds in every case.
+  (true (tc:result-passed-p
+         (quiet-check 'mock-double-sequential :seed 1 :cases 100))))
+
+;;; ------------------------------------------------------------------
+;;; A variable that only a callout mentions
+;;; ------------------------------------------------------------------
+
+(defvar *mock-latch-counter* 0)
+
+(st:defmodel mock-latch-model ()
+  ((handle :initform nil)))
+
+(defmethod st:setup ((model mock-latch-model) state)
+  (declare (ignore state))
+  (setf *mock-latch-counter* 0)
+  nil)
+
+(st:defcommand mock-latch-open (mock-latch-model) ()
+  (:pre  (null handle))
+  (:run  (list :handle (incf *mock-latch-counter*)))
+  (:next :handle result))
+
+(st:defcommand mock-latch-ping (mock-latch-model) ()
+  (:pre  handle)
+  (:callouts (sent (mock-gate handle) :ok))
+  (:run  (mock-gate (list :handle *mock-latch-counter*))))
+
+(define-test a-variable-that-only-a-callout-mentions-is-bound-in-the-printed-case
+  (let* ((*package* (find-package '#:test.check.stateful.tests))
+         (sequence (sequence-from-buffers 'mock-latch-model
+                                          '(mock-latch-open)
+                                          '(mock-latch-ping)))
+         (text (with-output-to-string (stream)
+                 (st:write-sequence-form sequence stream))))
+    (false (contains-p "#<" text))
+    (true (contains-p "(let* ((v1 (mock-latch-open)))" text))
+    (true (contains-p (format nil "(st:with-answers ((sent (mock-gate v1) ~
+:ok)) (mock-latch-ping))")
+                      text))
+    ;; The text reads, and the form runs as it stands.
+    (is eq :ok (st:with-context (mock-latch-model)
+                 (eval (read-from-string text))))))
 
 ;;; ------------------------------------------------------------------
 ;;; Definitions that are refused

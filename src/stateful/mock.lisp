@@ -141,37 +141,115 @@ of (NAME FUNCTION KIND)."
   (bordeaux-threads:with-lock-held (*mock-lock*)
     (copy-tree (gethash command *command-callouts*))))
 
+(defun note-callouts (command callouts)
+  "Add CALLOUTS, a list of (NAME FUNCTION KIND), to what is known about
+the command class named COMMAND.  Unlike `register-callouts` nothing is
+forgotten: a hand-written `st:callouts` method may return one of several
+`st:expected-calls` forms, and every function any of them names is mocked."
+  (dolist (callout callouts)
+    (destructuring-bind (name function kind) callout
+      (register-callout command name function kind)))
+  command)
+
+(defun note-callouts-changed ()
+  "Make `guarded-functions` compute its answers again.  An
+`st:expected-calls` form calls this when its code is loaded, so that a
+`st:callouts` method that was written again is asked anew."
+  (bordeaux-threads:with-lock-held (*mock-lock*)
+    (incf *callouts-version*))
+  nil)
+
+(defgeneric mocked-functions (model)
+  (:documentation
+   "The names of functions that are mocked while any command of MODEL
+runs, in addition to those the callouts of its commands name (5.8).  MODEL
+is the class prototype; the default is the empty list.
+
+The library finds the functions to mock by itself for the (:callouts ...)
+clauses of `st:defcommand` and for an `st:callouts` method whose body is an
+`st:expected-calls` form.  A method that computes its callouts in another
+way, or that reads the state or the command before it reaches
+`st:expected-calls`, cannot be asked before a case runs; name its functions
+here, so that no command of the model reaches the real function:
+
+  (defmethod st:mocked-functions ((model shop))
+    '(payments:create-charge))
+
+A call of such a function that no callout of the running step expects
+fails the step as an unexpected call.")
+  (:method ((model model))
+    '()))
+
+(defun command-models (name)
+  "The names of the model classes the command class named NAME is
+registered for."
+  (loop for model being the hash-keys of *registrations*
+        when (and (find-class model nil)
+                  (assoc name (ignore-errors (registered-commands model))))
+          collect model))
+
+(defun probe-callouts (model command)
+  "Ask the `st:callouts` method of the command class named COMMAND of the
+model class named MODEL for its generator, with the class prototypes, and
+drop the answer.  An `st:expected-calls` form records the functions it
+names when it is reached, before anything is drawn; that is what the call
+is made for.  A method that inspects the state or the command first
+signals for the prototypes, whose slots are unbound, and is left alone."
+  (ignore-errors
+   (callouts (model-prototype model) (command-prototype command)))
+  nil)
+
+(defun compute-guarded-functions (name)
+  "The entry `guarded-functions` keeps for the command class named NAME:
+a list (CALLOUTS-VERSION REGISTRATIONS-VERSION FUNCTIONS MODELS)."
+  (let* ((models (command-models name))
+         (commands (remove-duplicates
+                    (loop for model in models
+                          append (mapcar #'car (ignore-errors
+                                                (registered-commands
+                                                 model)))))))
+    ;; Outside the lock: a method that is asked registers its callouts.
+    (dolist (model models)
+      (loop for (other) in (ignore-errors (registered-commands model))
+            do (probe-callouts model other)))
+    (let ((callouts-version *callouts-version*)
+          (registrations-version *registrations-version*))
+      (bordeaux-threads:with-lock-held (*mock-lock*)
+        (let ((functions '()))
+          (dolist (other commands)
+            (loop for (nil function) in (gethash other *command-callouts*)
+                  do (pushnew function functions)))
+          (setf (get name 'guarded-functions)
+                (list callouts-version registrations-version functions
+                      models)))))))
+
 (defun guarded-functions (command)
   "The functions that are mocked while COMMAND runs, whatever its step
 expects: those named by a callout of any command of a model that COMMAND
-is registered for (5.8).  A command of such a model that calls one of them
-without a callout of its own makes an unexpected call.
+is registered for, and those the model names with `st:mocked-functions`
+\(5.8).  A command of such a model that calls one of them without a callout
+of its own makes an unexpected call.
+
+The set is complete before the first command of a model runs: the callouts
+of `st:defcommand` are recorded when the form is loaded, and the
+`st:callouts` methods written by hand are asked once, see `probe-callouts`.
 
 The answer is kept on the command's name and computed again when a callout
-was registered since.  Reading it takes no lock: the workers of a parallel
-run ask before every command, and must not be lined up by it."
+or a command was registered or removed since.  Reading it takes no lock:
+the workers of a parallel run ask before every command, and must not be
+lined up by it."
   (let* ((name (command-name command))
-         (version *callouts-version*)
          (cached (get name 'guarded-functions)))
-    (if (and cached (eql version (car cached)))
-        (cdr cached)
-        (bordeaux-threads:with-lock-held (*mock-lock*)
-          (let ((functions '()))
-            (when (plusp (hash-table-count *command-callouts*))
-              (maphash
-               (lambda (model entries)
-                 (declare (ignore entries))
-                 (let ((commands (and (find-class model nil)
-                                      (ignore-errors
-                                       (registered-commands model)))))
-                   (when (assoc name commands)
-                     (loop for (other) in commands
-                           do (loop for (nil function)
-                                      in (gethash other *command-callouts*)
-                                    do (pushnew function functions))))))
-               *registrations*))
-            (setf (get name 'guarded-functions) (cons version functions))
-            functions)))))
+    (unless (and cached
+                 (eql (first cached) *callouts-version*)
+                 (eql (second cached) *registrations-version*))
+      (setf cached (compute-guarded-functions name)))
+    (let ((functions (third cached)))
+      ;; Asked every time: a method may be defined at any moment.
+      (dolist (model (fourth cached) functions)
+        (dolist (function (mocked-functions (model-prototype model)))
+          (unless (member function functions)
+            (push function functions)))))))
 
 ;;; ------------------------------------------------------------------
 ;;; The generator of a step's callouts
@@ -181,18 +259,29 @@ run ask before every command, and must not be lined up by it."
   "During validation: an alist from callout name to the answers the step
 held, which are used up before anything is drawn (D24).")
 
-(defun make-callouts-generator (command body)
+(defun make-callouts-generator (command body &optional declared)
   "The generator of the callouts of COMMAND.  BODY is called with a
 function that it calls once for each callout clause, in order:
 \(expect name function kind when times pattern answer), where the last four
 are thunks, TIMES possibly NIL.  That function returns the answer the
-clause's name is bound to."
+clause's name is bound to.
+
+DECLARED is the list of (NAME FUNCTION KIND) of all the clauses.  It is
+recorded for the command's class now, before anything is drawn, so that
+the functions are mocked for every command of the model from the first
+case on.
+
+An answer form that yields a generator is drawn from once; validation
+keeps the answer the step holds.  Any other value is the answer itself and
+is taken as it is now: it may depend on the arguments, which shrinking and
+`st:use-arguments` change."
+  (note-callouts (command-name command) declared)
   (gen:make-generator
    (lambda (source size)
      (let ((entries '())
            (command-name (command-name command)))
        (flet ((expect (name function kind when times pattern answer)
-                (register-callout command-name name function kind)
+                (declare (ignorable kind))
                 (cond ((not (funcall when))
                        (push (list name (list function) :never '()) entries)
                        nil)
@@ -211,10 +300,21 @@ clause's name is bound to."
                                 (given (assoc name *given-answers*))
                                 (answers
                                   (loop repeat count
-                                        collect (if (rest given)
-                                                    (pop (rest given))
-                                                    (draw-argument
-                                                     generator source size)))))
+                                        collect
+                                        (let* ((heldp (and (rest given) t))
+                                               (held (and heldp
+                                                          (pop (rest
+                                                                given)))))
+                                          (cond ((not (gen:generator-p
+                                                       generator))
+                                                 ;; A constant: never the
+                                                 ;; value of other
+                                                 ;; arguments.
+                                                 generator)
+                                                (heldp held)
+                                                (t (gen:draw generator
+                                                             source
+                                                             size)))))))
                            (push (list name (cons function pattern) kind
                                        answers)
                                  entries)
@@ -306,23 +406,31 @@ COMMAND evaluates to, and the list of (NAME FUNCTION KIND) of CLAUSES."
     (loop for (name . rest) on (mapcar #'first parsed)
           do (when (member name rest)
                (funcall fail "Two callouts are named ~S." name)))
-    (values
-     `(make-callouts-generator
-       ,command
-       (lambda (,expect)
-         (let* ,(loop for (name function pattern answer when times timesp)
-                        in parsed
-                      collect `(,name
-                                (funcall ,expect ',name ',function
-                                         ,(if timesp :times :once)
-                                         (lambda () ,when)
-                                         ,(and timesp `(lambda () ,times))
-                                         (lambda () ,pattern)
-                                         (lambda () ,answer))))
-           (declare (ignorable ,@(mapcar #'first parsed)))
-           nil)))
-     (loop for (name function nil nil nil nil timesp) in parsed
-           collect (list name function (if timesp :times :once))))))
+    (let ((declared (loop for (name function nil nil nil nil timesp)
+                            in parsed
+                          collect (list name function
+                                        (if timesp :times :once)))))
+      (values
+       `(progn
+          ;; When this code is loaded: what the model mocks may have
+          ;; changed.
+          (load-time-value (note-callouts-changed))
+          (make-callouts-generator
+           ,command
+           (lambda (,expect)
+             (let* ,(loop for (name function pattern answer when times timesp)
+                            in parsed
+                          collect `(,name
+                                    (funcall ,expect ',name ',function
+                                             ,(if timesp :times :once)
+                                             (lambda () ,when)
+                                             ,(and timesp `(lambda () ,times))
+                                             (lambda () ,pattern)
+                                             (lambda () ,answer))))
+               (declare (ignorable ,@(mapcar #'first parsed)))
+               nil))
+           ',declared))
+       declared))))
 
 (defmacro expected-calls ((command) &body clauses)
   "A generator of the external calls COMMAND, a command instance, is
@@ -345,7 +453,9 @@ mock.  A PATTERN is a form whose value the argument must equal, or `st:_`
 for any argument; &REST before the last pattern lets it stand for all
 further arguments.  ANSWER is a form: when it yields a generator the answer
 is drawn from it, with the step's arguments and from the step's buffer, and
-any other value is the answer itself.  The options are (:when FORM), which
+kept with the step; any other value is the answer itself, and is computed
+again from the arguments whenever they change, as in (* 2 amount).  The
+options are (:when FORM), which
 makes the call expected only when FORM is true, and (:times FORM), which
 expects the call that many times and makes the answer the list of the
 answers in call order.
@@ -358,13 +468,21 @@ must not be inspected; answers are real values.
 While a command of the model runs, every function that a callout of any
 of the model's commands names is mocked, so a call that no callout of the
 running step expects fails the step as an unexpected call, also in a
-command that has no callouts.  A function that has no method made by
-`st:defmock` is mocked by replacing its global definition, which a call
-compiled inline does not see.  A stand-in whose body only signals, such as
+command that has no callouts.  The functions are known before the first
+case runs: the form records them when it is reached, and the library asks
+every `st:callouts` method of the model once, with the class prototypes.  A
+method that reads the state or the command before it reaches this form, or
+that builds its callouts in another way, cannot be asked like that; name
+its functions with a method on `st:mocked-functions`.
+
+A function that has no method made by `st:defmock` is mocked by replacing
+its global definition, which a call compiled inline does not see.  A
+stand-in whose body only signals, such as
 \(defun create-charge (account amount) (error \"not in tests\")), tells the
 compiler that the function never returns, and compiled callers in the same
-file may then fail when the mock does return; declaim its type first:
-\(declaim (ftype (function (t t) t) create-charge))."
+file then fail with \"Function CREATE-CHARGE declared to return NIL returned
+1 value\" when the mock does return; declaim it first:
+\(declaim (notinline create-charge) (ftype (function (t t) t) create-charge))."
   (values (expected-calls-form command clauses #'error)))
 
 (defun expand-defcommand-callouts (model command slots arguments clauses)
@@ -1035,6 +1153,14 @@ this way; use a mock object (ST:DEFMOCK)."
                          (remove-duplicates
                           (loop for (nil call) in entries
                                 collect (first call)))))))
+          ;; A function that only this step names came from a generator
+          ;; built by hand; from now on the model's other commands mock it
+          ;; too.
+          (loop for (name call kind) in entries
+                unless (member (first call) guarded)
+                  do (register-callout (command-name command) name
+                                       (first call)
+                                       (if (eq kind :times) :times :once)))
           (let ((result (call-with-session session function)))
             (values result
                     (bordeaux-threads:with-lock-held ((session-lock session))

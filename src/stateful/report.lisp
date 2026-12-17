@@ -34,20 +34,28 @@
 ;;; The form of a case
 ;;; ------------------------------------------------------------------
 
+(defun step-variables (step)
+  "The numbers of the variables STEP mentions: in the arguments of its
+command and in the patterns and answers of its callouts."
+  (union (variables-of (step-command step))
+         (variables-of (step-callouts step))))
+
 (defun step-variable-names (steps)
   "Decide how the steps of a case are printed.  Return a hash table from
 variable number to the symbol that names the result of that step, for the
 steps printed as LET* bindings, and the number of such steps.
 
 The bindings are the steps up to the last one whose result a later step
-uses.  A result is named after the argument it is first passed as, like Q
-in (put q 0); an unused or unnameable one is called V and its number."
+uses, in an argument or in a callout.  A result is named after the
+argument it is first passed as, like Q in (put q 0); an unused or
+unnameable one, such as one that only a callout pattern mentions, is called
+V and its number."
   (let ((names (make-hash-table :test 'eql))
         (taken '())
         (bindings 0))
     (loop for step across steps
           for index from 0
-          do (dolist (id (variables-of (step-command step)))
+          do (dolist (id (step-variables step))
                (let ((position (position id steps
                                          :key (lambda (step)
                                                 (var-id (step-var step))))))
@@ -207,8 +215,7 @@ Comments aside, the text reads as one form, and with commands defined by
                 for entry = (entry-of step)
                 do (unless (loop for later across (subseq steps (1+ index))
                                  thereis (member (var-id (step-var step))
-                                                 (variables-of
-                                                  (step-command later))))
+                                                 (step-variables later)))
                      (push name ignorable))
                    (line (format nil "~:[       ~;(let* (~](~S ~S)~:[~;)~]"
                                  (zerop index) name
@@ -261,9 +268,12 @@ the report that is being written.")
 
 (defun write-assertion-record (record stream)
   "Write the false assertion RECORD to STREAM."
+  ;; Symbols in lower case through the printer, not through ~(: the form
+  ;; may hold strings and characters, which must be shown as they are.
   (let ((*print-pretty* nil)
+        (*print-case* :downcase)
         (arguments (tc:assertion-record-arguments record)))
-    (format stream "~&    ~(~S~) was false~@[: ~A~]~%"
+    (format stream "~&    ~S was false~@[: ~A~]~%"
             (tc:assertion-record-form record)
             (tc:assertion-record-message record))
     (cond ((null arguments))
@@ -292,7 +302,14 @@ the condition, and the model state before the step."
         (terpri stream)
         (case (trace-entry-verdict entry)
           ((:postcondition :invariant)
-           (format stream "~&  ~@(~A~).~%" (failure-sentence entry)))
+           ;; The names in lower case through the printer, and only the
+           ;; first letter changed: ~@( would also change what the
+           ;; sentence quotes.
+           (let ((sentence (let ((*print-case* :downcase))
+                             (failure-sentence entry))))
+             (format stream "~&  ~A.~%"
+                     (string-upcase sentence
+                                    :end (min 1 (length sentence))))))
           (:unexpected-condition
            (format stream "~&  ~A~%" (trace-entry-message entry)))
           (:timeout
@@ -321,9 +338,10 @@ check."
       (format stream "~&  initial state: ~A~%"
               (one-line (sequence-initial-state sequence) 400)))
     (format stream "~&  The form runs as it stands inside ~
-                    (st:with-context (~(~S~)~:[~; :initial-state ...~]) ...)~
+                    (st:with-context (~A~:[~; :initial-state ...~]) ...)~
                     ~:*~:[.~;,~%  given the initial state above.~]~%"
-            (sequence-model sequence)
+            (let ((*print-case* :downcase))
+              (prin1-to-string (sequence-model sequence)))
             (sequence-initial-state-given-p sequence))
     (format stream "~&  It reproduces the calls and their results, not the ~
                     model's verdict: it checks no postcondition.~%")
