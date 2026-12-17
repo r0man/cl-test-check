@@ -224,6 +224,15 @@ off, so they write no `.test-check/` directory into the repository.
 `make shrinking-challenge` runs the public shrinking-challenge problems and
 rewrites [doc/shrinking-challenge.md](doc/shrinking-challenge.md).
 
+The suites also run on ECL. `guix-ecl.scm` is the ECL variant of the
+package; ECL compiles through C, so a full run takes several minutes:
+
+```sh
+guix shell -D -f guix-ecl.scm                         # a shell with ECL and dependencies
+guix shell -D -f guix-ecl.scm -- make test LISP=ecl   # the three test suites on ECL
+guix build -f guix-ecl.scm                            # build the ECL package and run its tests
+```
+
 To run one of the examples from a shell:
 
 ```sh
@@ -236,14 +245,63 @@ guix shell -D -f guix.scm -- sbcl --noinform --non-interactive --no-userinit \
   --eval '(test.check:check (quote test.check.examples.circular-buffer:queue-sequential))'
 ```
 
+### A REPL in Emacs with SLY or SLIME
+
+The simplest way is to let Emacs start SBCL inside the Guix shell. Add the
+implementation to your Emacs configuration; SLY and SLIME then load their
+own server into it, so the versions always match.
+
+```elisp
+;; SLY
+(setq sly-lisp-implementations
+      '((test-check ("guix" "shell" "-D" "-f" "guix.scm" "--" "sbcl"))))
+
+;; SLIME
+(setq slime-lisp-implementations
+      '((test-check ("guix" "shell" "-D" "-f" "guix.scm" "--" "sbcl"))))
+```
+
+Run `M-x sly` or `M-x slime` from a buffer in the top directory of the
+repository (`README.md`, say, or a Dired buffer of it), so that `guix.scm`
+is found in the current directory. With several implementations
+configured, `M-- M-x sly` or `M-- M-x slime` asks which one to start.
+
+The other way is to start the server in a terminal and connect to it. The
+server comes from the Guix package `sbcl-slynk` for SLY or
+`sbcl-slime-swank` for SLIME, and its version has to match the one of the
+Emacs package (`emacs-sly` and `emacs-slime` from Guix do).
+
+```sh
+# SLY; then M-x sly-connect RET localhost RET 4005 RET
+guix shell -D -f guix.scm sbcl sbcl-slynk -- sbcl \
+  --eval '(require :asdf)' \
+  --eval '(asdf:load-system "slynk")' \
+  --eval '(slynk:create-server :port 4005 :dont-close t)'
+
+# SLIME; then M-x slime-connect RET localhost RET 4005 RET
+guix shell -D -f guix.scm sbcl sbcl-slime-swank -- sbcl \
+  --eval '(require :asdf)' \
+  --eval '(asdf:load-system "swank")' \
+  --eval '(swank:create-server :port 4005 :dont-close t)'
+```
+
+Either way, load the library at the REPL. The dependencies come from the
+Guix shell; the library itself is loaded from the checkout:
+
+```lisp
+(asdf:load-asd (truename "test-check.asd"))
+(asdf:load-system "test-check/stateful")
+```
+
 ## Status and limits
 
 Version 0.1.0. The interfaces described in the guide are implemented and
 tested; they may still change.
 
-- SBCL is the only implementation the library has been tested on. Code
-  that depends on the implementation is confined to `src/impl.lisp`, but
-  CCL and ECL are untested.
+- The library is developed on SBCL and its suites also pass on ECL, where
+  it is much slower and failure reports carry no backtrace; see the
+  guide's section on Lisp implementations. Code that depends on the
+  implementation is confined to `src/impl.lisp`. CCL is untested.
 - A failing run writes to `.test-check/` in the current directory unless
   `tc:*database-mode*` is `:off` or `:read-only`; see the guide's chapter
   on the failure database.
