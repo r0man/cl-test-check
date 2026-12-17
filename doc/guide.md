@@ -840,6 +840,20 @@ recursive generator without a bound does, ends the case as `overrun`.
 This chapter tests a small stateful system against a model, sequentially.
 The file is [`examples/circular-buffer.lisp`](../examples/circular-buffer.lisp).
 
+The code blocks of this chapter are the contents of that file. To follow
+the chapter at the REPL, load the file from the root of the repository
+instead of typing the definitions, and work in its package, which has the
+three nicknames of [chapter 1](#1-setup):
+
+```lisp
+(asdf:load-system "test-check/stateful")
+(load "examples/circular-buffer.lisp")
+(in-package #:test.check.examples.circular-buffer)
+(setf tc:*database-mode* :off)
+```
+
+The runs of the chapter then print what is shown.
+
 ### 4.1 The system under test
 
 A bounded queue of integers in a ring of cells, after the C code in John
@@ -847,6 +861,9 @@ Hughes's talk "Testing the Hard Stuff and Staying Sane". The special
 variable `*bug*` switches on one of the three bugs of the talk.
 
 ```lisp
+(defvar *bug* nil
+  "Which bug the buffer has; NIL for the correct one.")
+
 (defstruct (buffer (:constructor %make-buffer (cells count)))
   (cells nil :type simple-vector)
   (input 0 :type fixnum)
@@ -858,8 +875,20 @@ variable `*bug*` switches on one of the three bugs of the talk.
   (let ((count (if (eq *bug* :size-modulo-capacity) n (1+ n))))
     (%make-buffer (make-array count :initial-element 0) count)))
 
-(defun buffer-put (buffer x) ...)   ; add X at the end, return X
-(defun buffer-get (buffer) ...)     ; remove and return the first element
+(defun buffer-put (buffer x)
+  "Add X at the end of BUFFER and return X.  Does not check for overflow."
+  (setf (svref (buffer-cells buffer) (buffer-input buffer)) x
+        (buffer-input buffer) (mod (1+ (buffer-input buffer))
+                                   (buffer-count buffer)))
+  x)
+
+(defun buffer-get (buffer)
+  "Remove the first element of BUFFER and return it.  Does not check for
+underflow."
+  (prog1 (svref (buffer-cells buffer) (buffer-output buffer))
+    (setf (buffer-output buffer) (mod (1+ (buffer-output buffer))
+                                      (buffer-count buffer)))))
+
 (defun buffer-size (buffer)
   "The number of elements in BUFFER."
   (let ((difference (- (buffer-input buffer) (buffer-output buffer)))
@@ -975,7 +1004,10 @@ no buffer, so every sequence begins with one `new`. And its `:next` stores
 (defpackage #:test.check.examples.circular-buffer
   (:use #:common-lisp)
   (:shadow #:get)
-  ...)
+  (:local-nicknames (#:tc #:test.check)
+                    (#:gen #:test.check.generators)
+                    (#:st #:test.check.stateful))
+  (:export #:*bug* #:queue #:new #:put #:get #:size #:queue-sequential))
 ```
 
 Without the `:shadow`, the definition is refused with an error that names
@@ -1673,10 +1705,23 @@ A parallel property runs commands in several threads at once and asks the
 model whether what they returned can be explained. The file is
 [`examples/ticket-dispenser.lisp`](../examples/ticket-dispenser.lisp).
 
+The code blocks of 6.1 to 6.3 are excerpts of that file. To follow the
+chapter at the REPL, load the file from the root of the repository and
+work in its package, which has the three nicknames of
+[chapter 1](#1-setup) and `bt` for `bordeaux-threads`:
+
+```lisp
+(asdf:load-system "test-check/stateful")
+(load "examples/ticket-dispenser.lisp")
+(in-package #:test.check.examples.ticket-dispenser)
+(setf tc:*database-mode* :off)
+```
+
 ### 6.1 The system under test
 
 A dispenser hands out ticket numbers 1, 2, 3, ... It reads a counter and
-writes it back without holding a lock, unless it was made with one.
+writes it back without holding a lock, unless it was made with one. The
+class `dispenser` and the macro `with-dispenser-lock` are in the file.
 
 ```lisp
 (defun take-ticket (dispenser)
@@ -1789,6 +1834,10 @@ In parallel it is not:
   parallel cases: 10, of which 3 (30%) have commands in two or more branches
 ```
 
+Thread scheduling differs from run to run, so the numbers of a parallel
+report can differ from those shown here, such as the case that failed and
+the threaded run ([6.7](#67-why-parallel-properties-are-nondeterministic)).
+
 With the lock, the same property passes:
 
 ```lisp
@@ -1873,7 +1922,9 @@ either wrote it.
 
 A parallel property also meets ordinary bugs. The sequential run that
 comes first catches them, so that a sequential bug is never reported as a
-race. This dispenser returns 4 for the third ticket:
+race. This dispenser returns 4 for the third ticket. Its command has a
+name of its own, since `take` already names a command of `tickets`, and a
+command name belongs to one model:
 
 ```lisp
 (st:defmodel wrong-tickets ()
@@ -1883,7 +1934,7 @@ race. This dispenser returns 4 for the third ticket:
   (declare (ignore state))
   (list 0))
 
-(st:defcommand take (wrong-tickets) ()
+(st:defcommand take-wrong (wrong-tickets) ()
   (:run (let ((n (incf (car (st:context))))) (if (= n 3) 4 n)))
   (:next :last (1+ last))
   (:post (tc:is= (1+ last) result)))
@@ -1894,15 +1945,15 @@ race. This dispenser returns 4 for the third ticket:
 ```
 
 ```text
-✗ anonymous property falsified: postcondition of TAKE after 3 cases; shrunk 5 → 3 commands (13 attempts, 6 ms)
+✗ anonymous property falsified: postcondition of TAKE-WRONG after 3 cases; shrunk 5 → 3 commands (13 attempts, 1 ms)
 
   cmds =
   fails without concurrency: the commands were run one after another,
   the prefix and then the commands of the branches in the order they were generated in.
   (let* ()
-    (take)     ; => 1
-    (take)     ; => 2
-    (take))    ; => 4   ✗ postcondition
+    (take-wrong)     ; => 1
+    (take-wrong)     ; => 2
+    (take-wrong))    ; => 4   ✗ postcondition
   ...
 ```
 
@@ -1984,7 +2035,22 @@ command is expected to make, called its *callouts*, and generate what they
 answer, including failures. The file is
 [`examples/mocking.lisp`](../examples/mocking.lisp).
 
+The code blocks of 7.1 and 7.2 are excerpts of that file. To follow the
+chapter at the REPL, load the file from the root of the repository and
+work in its package, which has the three nicknames of
+[chapter 1](#1-setup):
+
+```lisp
+(asdf:load-system "test-check/stateful")
+(load "examples/mocking.lisp")
+(in-package #:test.check.examples.mocking)
+(setf tc:*database-mode* :off)
+```
+
 ### 7.1 The system under test
+
+The special variable `*bug*`, defined in the file, switches on one of the
+shop's four bugs.
 
 ```lisp
 (define-condition gateway-timeout (error) ())
@@ -2288,7 +2354,10 @@ otherwise have to repeat what the model already knows.
 ### 8.1 What is saved
 
 When a property with a name fails, its minimal case is saved under
-`.test-check/` in the current directory. With the database on:
+`.test-check/` in the current directory. The examples of this chapter use
+the property `sort-keeps-length` of
+[2.2](#22-reading-a-failure-report), in the package `example`. With the
+database on:
 
 ```lisp
 (setf tc:*database-mode* :read-write)   ; the default
@@ -2444,10 +2513,12 @@ the model": it replays the saved minimal command sequence with all checks.
 ### 8.4 Nondeterministic entries
 
 A saved case of a parallel property, or one that failed as a timeout, may
-pass when it is replayed although the bug is still there. `recheck` and
-`check` replay such an entry up to `:repeat` times (default 100). If no
-replay fails, the status is "did not reproduce", and `recheck` shows the
-report that was saved with the failure, since it cannot produce a new one.
+pass when it is replayed although the bug is still there. `recheck`
+replays such an entry until it fails, up to `:repeat` times (default 100).
+If no replay fails, the status is "did not reproduce", and `recheck` shows
+the report that was saved with the failure, since it cannot produce a new
+one. `check` has no `:repeat`: it replays every saved entry once before it
+generates new cases, so it can easily miss a race that is still there.
 This is the dispenser's saved race, rechecked against the locked
 dispenser:
 
@@ -2566,7 +2637,8 @@ The argument is a failure, a result that has one, or a command sequence.
 ### 9.1 Trace mode
 
 With `:trace t` the stepper does not stop. It prints what the stops would
-show. For the circular buffer's first bug:
+show. For the circular buffer's first bug, with the file loaded and in the
+package of [chapter 4](#4-worked-example-the-circular-buffer):
 
 ```lisp
 (let ((*bug* :size-modulo-capacity))
@@ -2617,6 +2689,9 @@ trace hook:
   (tc:recheck 'queue-sequential))
 ```
 
+`recheck` replays saved cases, so this traces something only when a
+failure of the property was saved with the database on.
+
 ### 9.2 Stepping
 
 Without `:trace`, the stepper stops before each command. At a stop it
@@ -2652,16 +2727,17 @@ handler answers continues as with `st:next`. This run changes the argument
 of the second step and stops at the failure:
 
 ```lisp
-(handler-bind
-    ((st:stepper-stop
-       (lambda (stop)
-         (cond ((and (eq (st:stepper-stop-phase stop) :before)
-                     (= 1 (st:stepper-stop-index stop)))
-                (st:use-arguments '(:x 7) stop))
-               ((eq (st:stepper-stop-phase stop) :before)
-                (st:next stop))
-               (t (st:stop-stepping stop))))))
-  (st:step-through tc:*last-failure* :interactive nil))
+(let ((*bug* :size-modulo-capacity))
+  (handler-bind
+      ((st:stepper-stop
+         (lambda (stop)
+           (cond ((and (eq (st:stepper-stop-phase stop) :before)
+                       (= 1 (st:stepper-stop-index stop)))
+                  (st:use-arguments '(:x 7) stop))
+                 ((eq (st:stepper-stop-phase stop) :before)
+                  (st:next stop))
+                 (t (st:stop-stepping stop))))))
+    (st:step-through tc:*last-failure* :interactive nil)))
 ```
 
 ```text
@@ -2751,10 +2827,13 @@ use inside an existing `define-test`; it takes the keyword arguments of
 `tc:check`.
 
 ```lisp
+(asdf:load-system "test-check/parachute")
+
 (defpackage #:example.suite
   (:use #:cl #:parachute)
   (:local-nicknames (#:tc #:test.check)
                     (#:gen #:test.check.generators)
+                    (#:st #:test.check.stateful)
                     (#:tcp #:test.check.parachute)))
 (in-package #:example.suite)
 
@@ -2931,7 +3010,8 @@ replaying. Usual causes:
 - Real nondeterminism, such as threads the code under test starts. If that
   is intended, define the property with `(:deterministic nil)`; its
   failures are then reported from the failing run and never called flaky,
-  and its saved entries are replayed repeatedly.
+  and `tc:recheck` replays its saved entries repeatedly
+  ([8.4](#84-nondeterministic-entries)).
 
 ### 11.4 "Did not reproduce"
 

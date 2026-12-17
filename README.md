@@ -32,9 +32,13 @@ Documentation:
 ## A property in 60 seconds
 
 Packages are reached through package-local nicknames: `tc` for the engine,
-`gen` for the generators.
+`gen` for the generators. The snippets below run in order in one image,
+started in the root of the repository, once ASDF finds the system (see
+[Installation and development](#installation-and-development)).
 
 ```lisp
+(asdf:load-system "test-check")
+
 (defpackage #:example
   (:use #:cl)
   (:local-nicknames (#:tc #:test.check)
@@ -92,6 +96,17 @@ state is a pure value; each command says when it may run (`:pre`), how to
 call the real system (`:run`), what the state is afterwards (`:next`) and
 what the result must be (`:post`). The stateful layer has the nickname `st`.
 
+Load the stateful system and the example, and work in the example's
+package, which has the three nicknames:
+
+```lisp
+(asdf:load-system "test-check/stateful")
+(load "examples/circular-buffer.lisp")
+(in-package #:test.check.examples.circular-buffer)
+```
+
+This is the model and the property, as the file defines them:
+
 ```lisp
 (st:defmodel queue ()
   ((ptr :initform nil)
@@ -127,10 +142,6 @@ what the result must be (`:post`). The stateful layer has the nickname `st`.
 With one of the buffer's bugs switched on:
 
 ```lisp
-(asdf:load-system "test-check/stateful")
-(load "examples/circular-buffer.lisp")
-(in-package #:test.check.examples.circular-buffer)
-
 (let ((*bug* :size-modulo-capacity))
   (tc:check 'queue-sequential :seed 1))
 ```
