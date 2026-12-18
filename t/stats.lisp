@@ -1,4 +1,4 @@
-;;;; stats.lisp --- tests of classify, collect and cover (plan 4.4)
+;;;; stats.lisp --- tests of classify, collect and cover
 
 (in-package #:test.check.tests)
 

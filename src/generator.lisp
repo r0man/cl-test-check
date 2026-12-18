@@ -1,4 +1,4 @@
-;;;; generator.lisp --- the generator struct, draw, core combinators (plan 4.3)
+;;;; generator.lisp --- the generator struct, draw, core combinators
 
 (in-package #:test.check)
 

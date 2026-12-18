@@ -1,5 +1,4 @@
 ;;;; failure.lisp --- observations, failure objects, the failure condition
-;;;; (plan 4.5, 4.6)
 
 (in-package #:test.check)
 
@@ -11,7 +10,7 @@
 FORM is the source form of the assertion and OPERATOR its operator.
 ARGUMENTS are the values the assertion compared.  MESSAGE is an optional
 string for the report.  DETAIL, when non-NIL, replaces the printed form
-as the detail of the failure signature (D18).  FAILURE-CLASS is the class
+as the detail of the failure signature.  FAILURE-CLASS is the class
 a case fails with when this record is its first failing event."
   (form nil :read-only t)
   (operator nil :read-only t)
@@ -39,7 +38,7 @@ this assertion is.")
 ;;; Observations
 
 (defstruct (observation (:copier %copy-observation))
-  "What one attempt at a case showed (D13).  Reports are rendered from
+  "What one attempt at a case showed.  Reports are rendered from
 the observation of the last failing attempt, never from a second run.
 
 FAILURES holds the records of the false assertions in the order they
@@ -93,7 +92,7 @@ only a pinned value is the object the body saw."
 run without a timeout is not timed, and its observation holds 0; the
 attempts of the shrinker and every replay are timed."
   observation-signature
-  "The failure signature of the attempt (D18), or NIL when it passed.")
+  "The failure signature of the attempt, or NIL when it passed.")
 
 (defun observation-note (observation key &optional default)
   "The value the body recorded under KEY with `observe`, or DEFAULT."
@@ -105,7 +104,7 @@ attempts of the shrinker and every replay are timed."
     (setf (observation-values copy) (copy-seq values))
     copy))
 
-;;; Failure signatures (D18)
+;;; Failure signatures
 
 (defun signature-class (signature)
   "The failure class of SIGNATURE, a keyword."
@@ -155,12 +154,12 @@ It is reported after the main failure and is not shrunk further."
                 :documentation
                 "How many cases the run had started when this one failed.")
    (case-seed :initarg :case-seed :initform nil :reader failure-case-seed
-              :documentation "The seed of the failing case (D12).")
+              :documentation "The seed of the failing case.")
    (size :initarg :size :initform nil :reader failure-size
          :documentation "The size the failing case was generated at.")
    (signature :initarg :signature :initform nil :reader failure-signature
               :documentation
-              "The failure signature (D18): the failure class as a
+              "The failure signature: the failure class as a
 keyword, then the detail.")
    (original-case :initarg :original-case :initform nil
                   :reader failure-original-case
@@ -210,10 +209,10 @@ it: :ATTEMPTS, :TIME or :NO-SHRINK.")
   failure-seed "The seed of the run, or NIL for a replayed entry."
   failure-case-number
   "How many cases the run had started when this one failed."
-  failure-case-seed "The seed of the failing case (D12)."
+  failure-case-seed "The seed of the failing case."
   failure-size "The size the failing case was generated at."
   failure-signature
-  "The failure signature (D18): a list of the failure class as a keyword
+  "The failure signature: a list of the failure class as a keyword
 and the detail.  A flaky failure keeps the signature it failed with."
   failure-original-case "The first failing `test-case`."
   failure-minimal-case "The smallest failing `test-case` found."
@@ -232,7 +231,7 @@ most 8 `secondary-failure` objects."
 :ATTEMPTS or :TIME, or :NO-SHRINK when an attempt failed in a way after
 which nothing more may be run."
   failure-deterministic-p
-  "False when the property was marked nondeterministic (D13)."
+  "False when the property was marked nondeterministic."
   failure-notes "Remarks for the report, a list of strings.")
 
 (defclass falsified (failure) ()

@@ -1416,7 +1416,7 @@ A `next-state` that branches on the result:
     predicted: #<COUNTER-A :n 0>
     computed:  #<COUNTER-A :n 1>
     command: #<BUMP-A>
-    hint: ST:NEXT-STATE must not depend on the result: it gets a variable during generation and the real value at execution, and both must lead to the same state (D16).  Predict the outcome from the state and the arguments; store the result, or wrap it in ST:CALL.  :CHECK-MODEL NIL turns this comparison off.
+    hint: ST:NEXT-STATE must not depend on the result: it gets a variable during generation and the real value at execution, and both must lead to the same state.  Predict the outcome from the state and the arguments; store the result, or wrap it in ST:CALL.  :CHECK-MODEL NIL turns this comparison off.
   model before BUMP-A: #<COUNTER-A :n 0>
   ...
 ```
@@ -1426,8 +1426,7 @@ the predicted state kept `n` at 0. At execution the result was 1. A
 sequential run compares the symbolic state, with its variables replaced by
 the real results, with the dynamic state after every step; this is the
 check that caught the difference. `(st:run-commands cmds :check-model
-nil)` turns it off. ("D16" and similar tags in messages are the numbers of
-design decisions.)
+nil)` turns it off.
 
 A `next-state` that computes with the result fails earlier, while the case
 is generated. The sequence ends at the offending step, and the run reports
@@ -1458,7 +1457,7 @@ it without executing anything:
                                    is not of type
                                      NUMBER
     command: #<BUMP-B>
-    hint: ST:PRECONDITION and ST:NEXT-STATE also run before the system does, on variables and symbolic calls; they may store such a value or wrap it in ST:CALL, but must not inspect it (D16).  Predict the outcome from the state and the arguments, and judge the real result in ST:POSTCONDITION.
+    hint: ST:PRECONDITION and ST:NEXT-STATE also run before the system does, on variables and symbolic calls; they may store such a value or wrap it in ST:CALL, but must not inspect it.  Predict the outcome from the state and the arguments, and judge the real result in ST:POSTCONDITION.
   ...
 ```
 
@@ -1480,7 +1479,7 @@ context outside execution:
 
 ```text
 SPECIFICATION-ERROR: Specification error: ST:*CONTEXT* was read outside the execution phase.
-  hint: The context exists during execution only.  ST:WEIGHT, ST:ARGUMENTS, ST:CALLOUTS, ST:PRECONDITION and ST:NEXT-STATE also run during generation and shrink validation and must not use it; pass what a call needs as an argument (D9).
+  hint: The context exists during execution only.  ST:WEIGHT, ST:ARGUMENTS, ST:CALLOUTS, ST:PRECONDITION and ST:NEXT-STATE also run during generation and shrink validation and must not use it; pass what a call needs as an argument.
 ```
 
 ### 5.4 Using part of a result: `st:call`

@@ -1,5 +1,4 @@
 ;;;; generate-tests.lisp --- generation and validation of command sequences
-;;;; (PLAN 5.4)
 
 (in-package #:test.check.stateful.tests)
 
@@ -117,7 +116,7 @@ precondition holds on the symbolic state."
                        (st:commands 'tally :weights '(clear 100))))
       (isnt eq 'clear (first (command-names sequence))))))
 
-;;; The initial state (D23)
+;;; The initial state
 
 (define-test commands-from-a-given-initial-state
   (let* ((state (make-instance 'tally :total 5))
@@ -134,7 +133,7 @@ precondition holds on the symbolic state."
 ;;; Arguments
 
 (define-test arguments-are-generated-in-sequence
-  ;; D20: the generator of HI uses LO.
+  ;; The generator of HI uses LO.
   (let ((sequences (sample-sequences (st:commands 'spans))))
     (true (some (lambda (sequence) (plusp (st:sequence-length sequence)))
                 sequences))
@@ -598,7 +597,7 @@ precondition holds on the symbolic state."
 
 (define-test the-context-is-unbound-during-generation-whoever-bound-it
   ;; Inside ST:WITH-CONTEXT, or a property run from a command, the caller
-  ;; has a context; generation must not see it (5.1).
+  ;; has a context; generation must not see it.
   (let ((st:*context* :outer))
     (is eq :unbound-context
         (st:specification-error-kind

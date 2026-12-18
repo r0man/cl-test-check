@@ -4,11 +4,11 @@
   (:use #:common-lisp)
   (:local-nicknames (#:tc #:test.check)
                     (#:gen #:test.check.generators))
-  ;; A step is one line of a test case (PLAN 5.2); CL:STEP stays reachable
+  ;; A step is one line of a test case; CL:STEP stays reachable
   ;; under its package prefix.
   (:shadow #:step)
   (:export
-   ;; Protocol (5.1)
+   ;; Protocol
    #:model
    #:command
    #:initial-state
@@ -67,7 +67,7 @@
    #:specification-error-hint
    #:call-with-specification-errors
    #:with-specification-errors
-   ;; Symbolic values (5.2)
+   ;; Symbolic values
    #:var
    #:make-var
    #:var-p
@@ -104,7 +104,7 @@
    #:signalled-p
    #:signalled-condition
    #:signalled-type
-   ;; Data forms (5.4) and hashing (5.6)
+   ;; Data forms and hashing
    #:data-form
    #:load-data-form
    #:command-data-form
@@ -116,7 +116,7 @@
    #:malformed-data-form
    #:malformed-data-form-form
    #:symbolic-hash
-   ;; Interleavings (5.7)
+   ;; Interleavings
    #:check-interleavings
    #:repair-interleavings
    #:interleaving-failure
@@ -147,7 +147,7 @@
    #:rejection-reason
    #:rejection-records
    #:rejection-state
-   ;; Command sequences (5.4)
+   ;; Command sequences
    #:commands
    #:one-of-known
    #:command-sequence
@@ -159,7 +159,7 @@
    #:sequence-fault
    #:sequence-fault-step
    #:sequence-length
-   ;; Sequential execution (5.5)
+   ;; Sequential execution
    #:run-commands
    #:execute-sequence
    #:catching
@@ -192,13 +192,13 @@
    #:trace-entry-message
    #:trace-entry-condition
    #:trace-entry-state-before
-   ;; Shrinking (5.6)
+   ;; Shrinking
    #:*resynchronise*
-   ;; Reports (5.10)
+   ;; Reports
    #:write-sequence-form
    #:stuck-ratio
    #:command-frequencies
-   ;; Sugar (5.3)
+   ;; Sugar
    #:defmodel
    #:defcommand
    #:state
@@ -208,7 +208,7 @@
    ;; Defined by later files: parallel runs, mocking, stepper.
    #:parallel-commands
    #:run-parallel-commands
-   ;; Parallel runs (5.7)
+   ;; Parallel runs
    #:parallel-case
    #:parallel-case-prefix
    #:parallel-case-branches
@@ -233,7 +233,7 @@
    #:with-answers
    #:_
    #:step-through
-   ;; Mocking (5.8)
+   ;; Mocking
    #:expected-calls
    #:mocked-functions
    #:mock
@@ -242,7 +242,7 @@
    #:mock-failure
    #:mock-failure-kind
    #:mock-failure-message
-   ;; Stepper (5.9)
+   ;; Stepper
    #:stepper-stop
    #:stepper-stop-phase
    #:stepper-stop-index

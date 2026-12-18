@@ -1,4 +1,4 @@
-;;;; random.lisp --- xoshiro256** seeded through splitmix64 (plan 4.1)
+;;;; random.lisp --- xoshiro256** seeded through splitmix64
 
 (in-package #:test.check)
 
@@ -76,7 +76,7 @@
 (declaim (inline case-seed-at))
 (defun case-seed-at (run-seed index)
   "The seed of case number INDEX (from 0) in a run seeded with RUN-SEED:
-the INDEX-th output of a splitmix64 stream started from RUN-SEED (D12)."
+the INDEX-th output of a splitmix64 stream started from RUN-SEED."
   (declare (type u64 run-seed) (type (integer 0 #.most-positive-fixnum) index))
   (splitmix64-mix
    (u64+ run-seed (u64* (ldb (byte 64 0) (1+ index)) +splitmix64-gamma+))))

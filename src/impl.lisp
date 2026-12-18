@@ -170,7 +170,7 @@ line, innermost first, or NIL where the implementation offers none."
   #-(or sbcl ccl)
   nil)
 
-;;; Interrupting a running call (4.6, `:interrupt t`)
+;;; Interrupting a running call (`:interrupt t`)
 
 (defun call-with-interrupt (seconds thunk interrupt)
   "Call THUNK.  Where the implementation can do it, call INTERRUPT in the

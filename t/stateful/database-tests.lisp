@@ -1,4 +1,4 @@
-;;;; database-tests.lisp --- saved cases (PLAN 4.6, 5.4, phases 2 and 4)
+;;;; database-tests.lisp --- saved cases
 
 (in-package #:test.check.stateful.tests)
 
@@ -49,7 +49,7 @@
       (true (entry-file-text)))))
 
 (define-test a-case-with-dependent-arguments-replays
-  ;; The second argument's generator uses the first (D20).
+  ;; The second argument's generator uses the first.
   (with-temporary-database ()
     (let ((*span-limit* 5))
       (let ((result (database-check 'spans-sequential :seed 1 :cases 300)))
@@ -131,7 +131,7 @@ vector."
           (is eql 0 (tc:result-cases result)))))))
 
 (define-test a-case-from-a-generated-initial-state-replays
-  ;; SETUP builds the real tally from the initial state (D23), which comes
+  ;; SETUP builds the real tally from the initial state, which comes
   ;; from a value the property generated before the commands.
   (with-temporary-database ()
     (let ((*tally-ceiling* 7))

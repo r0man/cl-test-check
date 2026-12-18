@@ -1,6 +1,6 @@
 ;;;; queue-model.lisp --- Hughes's queue, modelled with ST:DEFCOMMAND
 ;;;;
-;;;; The model of PLAN 5.3 for the circular buffer of the fixtures.  It
+;;;; The model of the circular buffer of the fixtures.  It
 ;;;; lives in a package of its own because its commands are called NEW,
 ;;;; PUT, GET and SIZE, and GET is shadowed.
 

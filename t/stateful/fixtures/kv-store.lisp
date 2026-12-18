@@ -1,6 +1,6 @@
 ;;;; kv-store.lisp --- a key-value store with a lost-update race
 ;;;;
-;;;; A system under test for the library's own suite (PLAN 8, phase 6).
+;;;; A system under test for the library's own suite.
 ;;;; It does not depend on the library.
 
 (defpackage #:test.check.fixtures.kv-store

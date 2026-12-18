@@ -1,4 +1,4 @@
-;;;; self.lisp --- the library tested with its own properties (plan 8)
+;;;; self.lisp --- the library tested with its own properties
 
 (in-package #:test.check.tests)
 

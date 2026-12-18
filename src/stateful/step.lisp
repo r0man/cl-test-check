@@ -1,7 +1,7 @@
 ;;;; step.lisp --- the stepper and trace mode
 ;;;;
-;;;; PLAN 5.9.  `st:step-through` runs a failing case against the model one
-;;;; command at a time.  It is one function on `st:*step-hook*`: before each
+;;;; `st:step-through` runs a failing case against the model one command
+;;;; at a time.  It is one function on `st:*step-hook*`: before each
 ;;;; command it shows the step and stops, with restarts that decide how to
 ;;;; go on; after the call it shows the result, what changed in the model
 ;;;; and the verdict.  Trace mode is the same hook without the stops.
@@ -476,7 +476,7 @@ the result, what changed in the model and the verdict.  It never stops.
   (let ((st:*step-hook* (st:make-trace-hook)))
     (tc:recheck 'queue-sequential))
 
-This is trace mode: the hook the stepper uses, without its stops (5.9)."
+This is trace mode: the hook the stepper uses, without its stops."
   (stepper-hook (make-stepper :stream stream)))
 
 ;;; ------------------------------------------------------------------
@@ -569,7 +569,7 @@ out ~D step~:P."
                                   (check-model t)
                                   (inspector #'inspect)
                                   (step-function #'step-under-cl-step))
-  "Run a failing case against the model one command at a time (5.9).
+  "Run a failing case against the model one command at a time.
 
   (st:step-through tc:*last-failure*)                  ; the minimal case
   (st:step-through tc:*last-failure* :case :original)  ; the first failing
@@ -602,7 +602,7 @@ After a step that failed the stepper stops once more, with
 `st:restart-from-start`, `st:inspect-model` and `st:stop-stepping`.  A
 skipped step and supplied arguments are replayed by a restart from the
 start, until another choice is made at that step.  Arguments supplied to
-a step with callouts get the callouts of those arguments (D24).  With
+a step with callouts get the callouts of those arguments.  With
 INTERACTIVE NIL a stop that no handler answers goes on as with `st:next`,
 so a handler can drive the stepper without a debugger.
 

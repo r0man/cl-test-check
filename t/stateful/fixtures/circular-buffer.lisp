@@ -1,6 +1,6 @@
 ;;;; circular-buffer.lisp --- John Hughes's circular buffer, with its bugs
 ;;;;
-;;;; A system under test for the library's own suite (PLAN 8).  It is the
+;;;; A system under test for the library's own suite.  It is the
 ;;;; C queue of "Testing the Hard Stuff and Staying Sane", transcribed, and
 ;;;; does not depend on the library.
 

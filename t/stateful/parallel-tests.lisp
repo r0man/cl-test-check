@@ -1,4 +1,4 @@
-;;;; parallel-tests.lisp --- parallel testing (PLAN 5.7, 5.10, phase 6)
+;;;; parallel-tests.lisp --- parallel testing
 
 (in-package #:test.check.stateful.tests)
 
@@ -1548,7 +1548,7 @@ in registers, and code that allocates nothing allocates."
                   thereis (not (st:run-parallel-commands case :repeat 20))))))
 
 ;;; ------------------------------------------------------------------
-;;; Callouts in branches (5.8)
+;;; Callouts in branches
 ;;; ------------------------------------------------------------------
 
 ;;; The model EXCHANGE-MODEL of mock-tests.lisp: QUOTE-RATE calls the
@@ -1866,11 +1866,11 @@ numbered in that order."
     (setf *par-hanging* nil)))
 
 ;;; ------------------------------------------------------------------
-;;; What shrinking preserves (D18)
+;;; What shrinking preserves
 ;;; ------------------------------------------------------------------
 
 (define-test a-sequential-failure-is-shrunk-without-threads
-  ;; 5.7: such a failure "needs no repetition during shrinking".  A
+  ;; Such a failure needs no repetition during shrinking.  A
   ;; candidate that passes its sequential run is done: one context.
   (let* ((*par-locked-dispenser* t)
          (*par-setups* 0)

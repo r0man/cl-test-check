@@ -1,13 +1,12 @@
 ;;;; mock.lisp --- callouts: expected external calls and their answers
 ;;;;
-;;;; PLAN 5.8, D24.  A step stores the external calls its command is
-;;;; expected to make, each with a pattern for the arguments and the
-;;;; generated answers.  While the command runs, the functions it may call
+;;;; A step stores the external calls its command is expected to make,
+;;;; each with a pattern for the arguments and the generated answers.  While the command runs, the functions it may call
 ;;;; are mocked: the answers are served, and a call that is not expected, a
 ;;;; call with other arguments and a call that never came fail the step.
 ;;;;
 ;;;; The value stored in `st:step-callouts` is plain data, so that it is
-;;;; saved with the case (5.4): a list of entries
+;;;; saved with the case: a list of entries
 ;;;;
 ;;;;   (NAME (FUNCTION . PATTERN) KIND ANSWERS)
 ;;;;
@@ -26,7 +25,7 @@
 (define-symbol-macro _ '_)
 
 (setf (documentation '_ 'variable)
-      "The wildcard of a callout pattern (5.8): it matches any argument,
+      "The wildcard of a callout pattern: it matches any argument,
 as in (mailer:send st:_ st:_).  After &REST it matches any further
 arguments.  It evaluates to itself.")
 
@@ -162,7 +161,7 @@ forgotten: a hand-written `st:callouts` method may return one of several
 (defgeneric mocked-functions (model)
   (:documentation
    "The names of functions that are mocked while any command of MODEL
-runs, in addition to those the callouts of its commands name (5.8).  MODEL
+runs, in addition to those the callouts of its commands name.  MODEL
 is the class prototype; the default is the empty list.
 
 The library finds the functions to mock by itself for the (:callouts ...)
@@ -226,8 +225,8 @@ a list (CALLOUTS-VERSION REGISTRATIONS-VERSION FUNCTIONS MODELS)."
 (defun guarded-functions (command)
   "The functions that are mocked while COMMAND runs, whatever its step
 expects: those named by a callout of any command of a model that COMMAND
-is registered for, and those the model names with `st:mocked-functions`
-\(5.8).  A command of such a model that calls one of them without a callout
+is registered for, and those the model names with `st:mocked-functions`.
+A command of such a model that calls one of them without a callout
 of its own makes an unexpected call.
 
 The set is complete before the first command of a model runs: the callouts
@@ -257,7 +256,7 @@ lined up by it."
 
 (defvar *given-answers* nil
   "During validation: an alist from callout name to the answers the step
-held, which are used up before anything is drawn (D24).")
+held, which are used up before anything is drawn.")
 
 (defun make-callouts-generator (command body &optional declared)
   "The generator of the callouts of COMMAND.  BODY is called with a
@@ -435,7 +434,7 @@ COMMAND evaluates to, and the list of (NAME FUNCTION KIND) of CLAUSES."
 (defmacro expected-calls ((command) &body clauses)
   "A generator of the external calls COMMAND, a command instance, is
 expected to make, with their answers: the value of a hand-written
-`st:callouts` method (5.8).
+`st:callouts` method.
 
   (defmethod st:callouts ((state shop) (command pay))
     (st:expected-calls (command)
@@ -461,7 +460,7 @@ expects the call that many times and makes the answer the list of the
 answers in call order.
 
 The clauses are evaluated in order when a step is generated and again when
-it is validated (D24), and each sees the answers of the clauses before it
+it is validated, and each sees the answers of the clauses before it
 under their names.  The state and the arguments may be symbolic there and
 must not be inspected; answers are real values.
 
@@ -526,7 +525,7 @@ callout."
 (setf *callouts-expander* 'expand-defcommand-callouts)
 
 ;;; ------------------------------------------------------------------
-;;; Validation (D24)
+;;; Validation
 ;;; ------------------------------------------------------------------
 
 (defun replay-callouts (generator)
@@ -573,7 +572,7 @@ The second value is false when none of them was accepted."
                                    (gen:draw generator source size)))))
                            (unless foundp
                              ;; An expectation computed for another state
-                             ;; must not be kept (D24).
+                             ;; must not be kept.
                              (specification-error
                               :invalid-callouts
                               "The callouts of ~S cannot be computed again ~
@@ -596,7 +595,7 @@ GEN:ELEMENT over the allowed answers instead of GEN:SUCH-THAT.")))
 (defclass mock ()
   ()
   (:documentation
-   "The base class of mock objects (5.8).
+   "The base class of mock objects.
 
 A mock object stands in for a collaborator the system under test reaches
 through generic functions: a mailer, a payment client.  `st:defmock`
@@ -687,7 +686,7 @@ parameter to specialise." function class))
                          ,(and restp `(copy-list ,rest-variable)))))))))
 
 (defmacro defmock (name superclasses &body clauses)
-  "Define the class NAME of mock objects and its methods (5.8).
+  "Define the class NAME of mock objects and its methods.
 
   (st:defmock mock-mailer ()
     (mailer:send (mailer address text))
@@ -773,7 +772,7 @@ started may call a mock too."
 (defvar *mock-session* nil
   "The session of the command that the current thread is executing, or
 NIL.  It is bound per thread, so the mocks serve and check each worker of
-a parallel run on its own (5.8).")
+a parallel run on its own.")
 
 (defvar *active-sessions* '()
   "The sessions of the commands that are being executed, in any thread.
@@ -1221,7 +1220,7 @@ messages of the mock."
 
 (defmacro with-answers (callouts &body body)
   "Evaluate BODY, as a rule one call of a command, with external calls
-mocked and answered as CALLOUTS says (5.8):
+mocked and answered as CALLOUTS says:
 
   (st:with-answers ((charge (create-charge st:_ 10) :ok)
                     (receipt (send-mail st:_ st:_ 10) :sent))

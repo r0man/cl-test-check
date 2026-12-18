@@ -1,9 +1,9 @@
 ;;;; defcommand.lisp --- DEFMODEL and DEFCOMMAND
 ;;;;
-;;;; PLAN 5.3.  Sugar over the generic functions of protocol.lisp: nothing
-;;;; here can be done only through a macro.
+;;;; Sugar over the generic functions of protocol.lisp: nothing here can
+;;;; be done only through a macro.
 ;;;;
-;;;; SEAM FOR THE MOCKING LAYER (5.8).  The (:callouts ...) clause is parsed
+;;;; SEAM FOR THE MOCKING LAYER.  The (:callouts ...) clause is parsed
 ;;;; here and handed to *CALLOUTS-EXPANDER*, which mock.lisp is to set; see
 ;;;; that variable.  Without it the clause is refused with an error.
 
@@ -79,7 +79,7 @@ are then not known."
 
 (defun model-slot-names (model command slots-option slots-option-p)
   "The slot names of MODEL for the expansion of the command COMMAND, from
-the first source that has them all (5.3): the records of `st:defmodel`,
+the first source that has them all: the records of `st:defmodel`,
 the loaded class, the (:slots ...) option.  A record that lacks the slots
 of a superclass is completed from the option."
   (multiple-value-bind (recorded recordedp completep)
@@ -268,7 +268,7 @@ longer attached to its generic function and is left alone."
 
 (defun names-assertion-operator-p (form)
   "True when the name of an assertion operator occurs anywhere in FORM,
-the source of a clause (D19)."
+the source of a clause."
   (cond ((symbolp form) (and (tc:assertion-operator-p form) t))
         ((consp form) (or (names-assertion-operator-p (car form))
                           (names-assertion-operator-p (cdr form))))
@@ -489,7 +489,7 @@ pasted.  The clauses:
                         plain DEFCLASS in the same file
 
 A :PRE or :POST clause whose source names an assertion operator, such as
-`tc:is=`, is in assertion style, as a property body is (D19): its value is
+`tc:is=`, is in assertion style, as a property body is: its value is
 ignored, and it holds when none of its assertions was false, so it may end
 in WHEN or DOLIST.  A clause that names none is in boolean style and holds
 when its last form is true.  Methods written by hand on
@@ -607,7 +607,7 @@ real system."
                  (defmethod command-function-name ((,command-variable ,name))
                    ',function-name)
                  (register-command ',model ',name)
-                 ;; The arguments, drawn in sequence (D20).
+                 ;; The arguments, drawn in sequence.
                  ,(generated
                    `(defmethod arguments ((,state-variable ,model)
                                           (,command-variable ,name))
@@ -635,7 +635,7 @@ real system."
                             `((,state-variable ,model)
                               (,command-variable ,name))
                             ;; A clause that names an assertion operator
-                            ;; is judged by its assertions (D19).
+                            ;; is judged by its assertions.
                             (if (names-assertion-operator-p
                                  (clause-body :pre))
                                 `((null (nth-value
@@ -661,8 +661,7 @@ real system."
                               ,result)
                             ;; A clause that names an assertion operator
                             ;; is judged by the assertions the runner's
-                            ;; scope records; its value does not count
-                            ;; (D19).
+                            ;; scope records; its value does not count.
                             (if (names-assertion-operator-p
                                  (clause-body :post))
                                 `(,@(clause-body :post) t)

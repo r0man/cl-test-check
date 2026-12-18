@@ -1,4 +1,4 @@
-;;;; defcommand-tests.lisp --- ST:DEFMODEL and ST:DEFCOMMAND (PLAN 5.3)
+;;;; defcommand-tests.lisp --- ST:DEFMODEL and ST:DEFCOMMAND
 
 (in-package #:test.check.stateful.tests)
 

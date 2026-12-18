@@ -1,4 +1,4 @@
-;;;; package-tests.lisp --- tests of the packages themselves (plan phase 0)
+;;;; package-tests.lisp --- tests of the packages themselves
 
 (in-package #:test.check.tests)
 
@@ -49,7 +49,7 @@ or name a package of one implementation, as (line-number . text)."
 
 (define-test implementation-specific-code-lives-in-one-file
   :parent packages
-  ;; D8: no reader conditional and no implementation package anywhere
+  ;; No reader conditional and no implementation package anywhere
   ;; under src/ but in impl.lisp.
   (let* ((directory (asdf:system-relative-pathname "test-check" "src/"))
          (files (remove "impl" (uiop:directory-files
