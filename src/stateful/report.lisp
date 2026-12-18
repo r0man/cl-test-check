@@ -1,8 +1,8 @@
 ;;;; report.lisp --- reports of sequential stateful failures
 ;;;;
-;;;; PLAN 5.10.  A failing case is printed as the form that makes its
-;;;; calls, annotated from the trace in the observation (D13); no second
-;;;; run is made for a report.
+;;;; A failing case is printed as the form that makes its calls,
+;;;; annotated from the trace in the observation; no second run is made
+;;;; for a report.
 ;;;;
 ;;;; SEAM.  The parallel layer renders its own value class with a method on
 ;;;; `tc:report-binding`; `write-sequence-form` prints its prefix and, with
@@ -132,7 +132,7 @@ entry, a call whose result was an expected condition is wrapped in
                (trace-entry-executed entry)
                (%signalled-p (trace-entry-result entry))
                ;; Not what failed the step: an unexpected condition, or
-               ;; the error of a mock that refused a call (5.8).
+               ;; the error of a mock that refused a call.
                (not (member (trace-entry-verdict entry)
                             '(:unexpected-condition :unexpected-call
                               :argument-mismatch))))

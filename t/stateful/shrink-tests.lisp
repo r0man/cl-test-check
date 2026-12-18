@@ -1,4 +1,4 @@
-;;;; shrink-tests.lisp --- the command-sequence shrinker (PLAN 5.6)
+;;;; shrink-tests.lisp --- the command-sequence shrinker
 
 (in-package #:test.check.stateful.tests)
 
@@ -154,7 +154,7 @@ changes.  Return the loop."
     (is equalp (tc:choices 50)
         (st:step-buffer (svref (st:sequence-steps (fake-loop-current loop))
                                0))))
-  ;; A dependent pair of arguments: both parts shrink (D20).
+  ;; A dependent pair of arguments: both parts shrink.
   (let* ((sequence (sequence-from-buffers 'spans '(width 7 9)))
          (loop (shrink-fully
                 sequence

@@ -1,4 +1,4 @@
-;;;; generators.lisp --- tests of the generator library (plan 4.3)
+;;;; generators.lisp --- tests of the generator library
 
 (in-package #:test.check.tests)
 

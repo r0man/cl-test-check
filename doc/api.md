@@ -4,7 +4,7 @@ Every exported symbol of the packages `test.check`,
 `test.check.generators`, `test.check.stateful` and `test.check.parachute`,
 grouped by topic. The entries are generated from the lambda lists and
 documentation strings of the loaded system, so they describe the
-implementation, not the design document. Where an entry here is brief, the
+implementation as it stands. Where an entry here is brief, the
 documentation string in the image is the full text:
 `(documentation 'tc:check 'function)`.
 

@@ -1,4 +1,4 @@
-;;;; pins.lisp --- tests of the pinned-value protocol (plan 4.2)
+;;;; pins.lisp --- tests of the pinned-value protocol
 ;;;;
 ;;;; The fixture is a BAG: a list of small integers that a generator pins.
 ;;;; It implements the whole protocol the stateful layer codes against.

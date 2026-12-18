@@ -1,4 +1,4 @@
-;;;; stats.lisp --- classify, collect, cover (plan 4.4)
+;;;; stats.lisp --- classify, collect, cover
 ;;;;
 ;;;; A case records its labels in the run as it executes.  They are added
 ;;;; to the totals only when the case passes and was freshly generated, so

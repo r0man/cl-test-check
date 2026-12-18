@@ -32,7 +32,7 @@ are also names of COMMON-LISP.")
    "Operations that depend on the Lisp implementation and that the other
 systems of test-check need.  For internal use: this is not an interface
 for users of the library.  Everything here is defined in src/impl.lisp,
-the one file that may hold implementation-specific code (D8), and has a
+the one file that may hold implementation-specific code, and has a
 portable fallback.")
   (:use)
   (:export #:monotonic-nanoseconds

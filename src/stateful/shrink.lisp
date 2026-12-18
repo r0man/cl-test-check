@@ -1,7 +1,7 @@
 ;;;; shrink.lisp --- the command-sequence shrinker
 ;;;;
-;;;; PLAN 5.6.  These are the shrink passes a pinned command sequence
-;;;; supplies to the core loop, with the order and the hash the loop needs.
+;;;; These are the shrink passes a pinned command sequence supplies to
+;;;; the core loop, with the order and the hash the loop needs.
 ;;;; The core calls `tc:shrink-pinned-value` again for as long as anything
 ;;;; makes progress, so one call runs each pass once.
 
@@ -9,7 +9,7 @@
 
 (defvar *resynchronise* t
   "Whether the shrinker follows every accepted candidate with a
-resynchronisation sweep (5.6).  The sweep replays the unedited buffer of
+resynchronisation sweep.  The sweep replays the unedited buffer of
 each later step against the changed state and, when that regenerates other
 arguments, runs the case with them; if it still fails they replace the
 step's arguments.  With NIL a step whose buffer no longer generates its
@@ -197,7 +197,7 @@ from START on, and return true."
 ;;; ------------------------------------------------------------------
 
 (defun resynchronise (shrinking start)
-  "One sweep over the steps of the current sequence from START on (5.6).
+  "One sweep over the steps of the current sequence from START on.
 
 A step whose unedited buffer still generates its arguments is in sync.
 Where it generates others, the case is run with them: if it still fails

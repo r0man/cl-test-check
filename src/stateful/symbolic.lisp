@@ -1,6 +1,4 @@
 ;;;; symbolic.lisp --- variables, symbolic calls, resolution, data forms
-;;;;
-;;;; PLAN 5.2, the data forms of 5.4 and the case hash of 5.6.
 
 (in-package #:test.check.stateful)
 
@@ -174,7 +172,7 @@ the mock to signal.
 It holds the class name of the condition and, for a result, the condition
 itself.  ST:SIGNALLED-P and the readers refuse a variable or a symbolic
 call with a specification error, because a model must not branch on a
-result (D16)."
+result."
   (type nil :type symbol :read-only t)
   (condition nil :read-only t))
 
@@ -206,7 +204,7 @@ call that OPERATION is about to inspect."
   "The hint attached to an inspection of a variable or a symbolic call."
   (format nil "ST:PRECONDITION and ST:NEXT-STATE also run before the ~
 system does, on variables and symbolic calls; they may store such a value ~
-or wrap it in ST:CALL, but must not inspect it (D16).  Predict the outcome ~
+or wrap it in ST:CALL, but must not inspect it.  Predict the outcome ~
 from the state and the arguments, and judge the real result in ~
 ST:POSTCONDITION."))
 
@@ -247,9 +245,9 @@ Signals a specification error on a variable or a symbolic call."
 
 VAR is the variable that stands for the result, COMMAND the command with
 its possibly symbolic arguments, CALLOUTS the calls the step expects with
-their answers (5.8), and BUFFER the choices that produced arguments and
-answers, kept as a shrinking aid only (D10).  STALE is a note of the
-shrinker (5.6) and no part of the case: NIL, or for a step whose buffer no
+their answers, and BUFFER the choices that produced arguments and
+answers, kept as a shrinking aid only.  STALE is a note of the
+shrinker and no part of the case: NIL, or for a step whose buffer no
 longer generates its arguments, T or the hash of the regenerated arguments
 that were last tried in its place."
   (var nil :type var :read-only t)
@@ -273,9 +271,9 @@ COMMAND.  CALLOUTS and BUFFER default to NIL.")
   (step-p "True when OBJECT is a step.")
   (step-var "The variable that stands for the result of STEP.")
   (step-command "The command of STEP; its arguments may be symbolic.")
-  (step-callouts "The calls STEP expects with their answers (5.8).")
+  (step-callouts "The calls STEP expects with their answers.")
   (step-buffer "The choices that produced the arguments and answers of
-STEP, or NIL.  A shrinking aid only; nothing is reproduced from it (D10)."))
+STEP, or NIL.  A shrinking aid only; nothing is reproduced from it."))
 
 (defmethod print-object ((step step) stream)
   (if *print-readably*
@@ -576,7 +574,7 @@ variable numbers, or a predicate on a variable number."
 
 (defun uses-unbound-variable-p (value bound)
   "True when VALUE mentions a variable that BOUND does not bind; see
-ST:UNBOUND-VARIABLES.  Validation drops a step for which this holds (5.4)."
+ST:UNBOUND-VARIABLES.  Validation drops a step for which this holds."
   (and (unbound-variables value bound) t))
 
 ;;; ------------------------------------------------------------------
@@ -634,7 +632,7 @@ See ST:CALL-WITH-SPECIFICATION-ERRORS for the options."
     :phase ,phase :operation ,operation :command ,command :state ,state))
 
 ;;; ------------------------------------------------------------------
-;;; Data forms (5.4, 4.6)
+;;; Data forms
 ;;; ------------------------------------------------------------------
 
 (define-condition unwritable-value (error)
@@ -832,7 +830,7 @@ ST:UNWRITABLE-VALUE when an argument or an answer has no data form."
 
 Signals ST:MALFORMED-DATA-FORM when FORM has another shape, and
 ST:INVALID-COMMAND when the class is gone or the arguments no longer fit
-its slots; either makes a saved entry stale (4.6)."
+its slots; either makes a saved entry stale."
   (unless (and (consp form)
                (eq :command (first form))
                (proper-list-p form)
@@ -884,7 +882,7 @@ ST:LOAD-COMMAND-DATA-FORM does."
                                     '(simple-array (unsigned-byte 64) (*)))))))
 
 ;;; ------------------------------------------------------------------
-;;; Structural hash (5.6)
+;;; Structural hash
 ;;; ------------------------------------------------------------------
 
 (deftype hash-value ()
@@ -912,7 +910,7 @@ case or numeric type: variables by number,
 symbolic calls by function and arguments, lists, vectors and hash tables by
 their elements, commands and model states by class and slots, steps by
 variable, command and callouts, and everything else as SXHASH has it.  The
-shrinker's cache of tried cases is keyed on it (5.6): two cases with equal
+shrinker's cache of tried cases is keyed on it: two cases with equal
 buffers and different arguments hash differently.  The value is stable
 within one image only and is never saved.")
   (:method (value)

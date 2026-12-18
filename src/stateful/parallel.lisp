@@ -1,9 +1,8 @@
 ;;;; parallel.lisp --- parallel cases: generation, execution, shrinking, report
 ;;;;
-;;;; PLAN 5.7 and the parallel part of 5.10.  A parallel case is a
-;;;; sequential prefix followed by two or three branches that run in
-;;;; threads.  `st:parallel-commands` generates and pins one;
-;;;; `st:run-parallel-commands` runs it: once sequentially (D17), then
+;;;; A parallel case is a sequential prefix followed by two or three
+;;;; branches that run in threads.  `st:parallel-commands` generates and
+;;;; pins one; `st:run-parallel-commands` runs it: once sequentially, then
 ;;;; several times with threads, and asks the model whether some order of
 ;;;; the branch commands explains what the threads saw.
 ;;;;
@@ -14,7 +13,7 @@
 ;;;; sequential run: `execute-sequence`, the shrink passes of shrink.lisp,
 ;;;; `write-sequence-form`, the stepper.
 ;;;;
-;;;; No function of the model protocol runs in a worker thread (D9): a
+;;;; No function of the model protocol runs in a worker thread: a
 ;;;; worker resolves arguments, calls `st:execute` and records results.
 ;;;; Resolving does call what the arguments name: the functions of the
 ;;;; symbolic calls in them (`st:call`) and the model's own methods on
@@ -207,8 +206,8 @@ enough.  Return the branches as a list of lists."
     (map 'list #'reverse branches)))
 
 (defun generate-parallel-case (spec branch-count source size)
-  "Generate a parallel case for SPEC with choices from SOURCE at SIZE
-\(5.7): one sequential sequence, cut into a prefix and a tail whose steps
+  "Generate a parallel case for SPEC with choices from SOURCE at SIZE:
+one sequential sequence, cut into a prefix and a tail whose steps
 are dealt to BRANCH-COUNT branches, and repaired until every interleaving
 is valid.  The case is rejected only when the repair leaves no tail.
 
@@ -344,7 +343,7 @@ branches, by default as many as CASE has.  See `validate-sequence`."
          (validate-fit-parallel-case case spec))))
 
 (defun validate-fit-parallel-case (case spec)
-  "CASE as a valid case of SPEC (5.7): the prefix is validated as a
+  "CASE as a valid case of SPEC: the prefix is validated as a
 command sequence is, branch steps that use an unbound variable are
 dropped, and the interleaving check runs with its repair, which moves
 steps from the branches into the prefix.  Returns CASE itself when it is
@@ -452,7 +451,7 @@ changed."
 
 (defun branches-with-fresh-callouts (state branches)
   "BRANCHES, lists of steps, with the callouts of every step computed
-again (5.8).  A branch step has no one state before it; the state of its
+again.  A branch step has no one state before it; the state of its
 sequential run stands in, the one STATE leads to through the branch steps
 by variable number, in which the step was generated."
   (let ((fresh (make-hash-table :test 'eq)))
@@ -478,7 +477,7 @@ by variable number, in which the step was generated."
 
 (defmethod tc:pinned-value-less-p ((a parallel-case) (b parallel-case))
   ;; By number of steps, then by number of steps in branches, then by the
-  ;; step buffers (5.6).
+  ;; step buffers.
   (let ((steps-a (sequence-length a))
         (steps-b (sequence-length b))
         (tail-a (tail-count a))
@@ -560,7 +559,7 @@ by variable number, in which the step was generated."
             case))))))
 
 ;;; ------------------------------------------------------------------
-;;; Shrinking (5.6, 5.7)
+;;; Shrinking
 ;;; ------------------------------------------------------------------
 ;;;
 ;;; The passes of the sequential shrinker run on the steps of the case in
@@ -657,7 +656,7 @@ the branch is empty or the step cannot run at the end of the prefix."
         (specification-error () nil)))))
 
 (defun move-to-prefix-pass (shrinking)
-  "The extra shrink pass of parallel cases (5.7): move commands from the
+  "The extra shrink pass of parallel cases: move commands from the
 branches into the prefix.  First all of them at once, which is where a
 case that fails without concurrency ends up; then the first command of
 each branch, for as long as that makes progress."
@@ -713,7 +712,7 @@ mock failure of the step, if any."
 
 (defstruct (parallel-execution (:constructor make-parallel-execution (case))
                                (:copier nil))
-  "What running a parallel case showed (D13); the report of a parallel
+  "What running a parallel case showed; the report of a parallel
 failure is rendered from this.
 
 CASE is the case.  KIND says how the run ended: :PASSED; :SEQUENTIAL, when
@@ -771,7 +770,7 @@ or a mock failure kind.")
 execution describes, from 1; 0 when no thread was started.")
   (parallel-execution-repetitions "How many threaded runs were asked for.")
   (parallel-execution-sequential-trace "The `st:execution-trace` of the
-sequential run that comes first (D17), or NIL when it was skipped.")
+sequential run that comes first, or NIL when it was skipped.")
   (parallel-execution-prefix-trace "The `st:execution-trace` of the prefix
 in the threaded run the execution describes, or NIL.")
   (parallel-execution-branches "For each branch, the list of `st:outcome`
@@ -806,7 +805,7 @@ passed."
 
 (defun threaded-detail (detail)
   "The signature detail of a failure met in a threaded run, where the
-same check failing in the sequential run has DETAIL (D18).  The two never
+same check failing in the sequential run has DETAIL.  The two never
 compare equal, so a failure seen in threads does not shrink into one that
 fails without concurrency, nor the reverse."
   ;; Kind and command; the heading of a report reads these two.
@@ -861,7 +860,7 @@ a threaded run."
 
 (defun jitter-seed (case-seed repetition branch)
   "The seed of the jitter generator of one worker: a function of the case
-seed, the repetition and the branch number (5.7)."
+seed, the repetition and the branch number."
   (splitmix64
    (ldb (byte 64 0)
         (+ (splitmix64 (ldb (byte 64 0) case-seed))
@@ -1099,7 +1098,7 @@ the branches one after another, and no race would ever show."
   "Run the steps of WORKER's branch: resolve the arguments from the
 prefix's results and the branch's own, execute, record.  Of the model, only
 the functions named in the symbolic calls of the arguments are called here,
-by `branch-command` (D9).  Before every command the worker looks whether its
+by `branch-command`.  Before every command the worker looks whether its
 run was cancelled, and ends if so: a branch that outlives its run starts
 nothing on a context that is being cleaned up."
   (let ((environment (worker-environment worker))
@@ -1198,7 +1197,7 @@ internal time units, passes first."
 
 A branch that does not finish within the timeout of
 `st:run-parallel-commands` is reported, and its thread is left alone: to
-destroy a thread that may hold a lock or a connection is unsafe (D11).
+destroy a thread that may hold a lock or a connection is unsafe.
 The threads are listed here so that a caller can wait for them or, as a
 last resort, destroy them with BORDEAUX-THREADS:DESTROY-THREAD."
   (bordeaux-threads:with-lock-held (*abandoned-threads-lock*)
@@ -1311,7 +1310,7 @@ a sequential one in all but name."
 
 (defun judge-branches (execution state environment workers)
   "The verdict on what WORKERS recorded, from STATE, the dynamic state
-after the prefix (5.7)."
+after the prefix."
   (let ((branches (parallel-execution-branches execution)))
     (dolist (worker workers)
       (environment-absorb environment (worker-environment worker)))
@@ -1468,7 +1467,7 @@ true when it holds; otherwise mark EXECUTION as failed."
 
 (defun run-repetition (case repetition &key jitter check-model timeout seed)
   "One complete threaded execution of CASE: a context of its own, the
-prefix run again, then the threads (5.7).  Return its
+prefix run again, then the threads.  Return its
 `st:parallel-execution`."
   (let* ((execution (make-parallel-execution case))
          (initial (sequence-initial-state case))
@@ -1536,7 +1535,7 @@ preserve, or NIL.  With it, a threaded run that fails in another way does
 not end the repetitions; it decides only when no run fails as WANTED.  And
 when WANTED is the detail of a sequential failure, the sequential run
 alone judges the case: no thread is started, since no threaded run could
-fail as wanted (5.7)."
+fail as wanted."
   (let ((sequential nil))
     ;; A fault of the model is reported by the sequential run, wanted or
     ;; not.
@@ -1636,7 +1635,7 @@ and the `st:parallel-execution` as second value.
 
 First the case runs once without concurrency, in a context of its own: the
 prefix, then the commands of the branches in the order they were generated
-in, judged as `st:run-commands` judges a sequence (D17).  If that run
+in, judged as `st:run-commands` judges a sequence.  If that run
 fails the case fails as a sequential one, reported under \"fails without
 concurrency\", and no thread starts.  SEQUENTIAL-CHECK NIL skips it, for
 suites that run the sequential property anyway.
@@ -1673,7 +1672,7 @@ while of at most a few microseconds; a number sleeps for a random time up
 to that many seconds; NIL does nothing.  The draws come from a
 generator per thread, seeded from the case seed, the repetition and the
 branch; they are no choices and make no run reproducible, so the property
-is marked nondeterministic (D13).
+is marked nondeterministic.
 
 TIMEOUT, in seconds (default 30), bounds the threaded part of one run.  A
 branch that has not finished by then fails the case as a timeout; its
@@ -1734,7 +1733,7 @@ symbolic with the dynamic state in the sequential run and the prefix."
      execution)))
 
 ;;; ------------------------------------------------------------------
-;;; The report (5.10)
+;;; The report
 ;;; ------------------------------------------------------------------
 
 (defun result-text (outcome)
@@ -1902,7 +1901,7 @@ often, says so."
 
 (defun write-parallel-report (case execution stream)
   "Write the parallel case CASE with what EXECUTION, its
-`st:parallel-execution` or NIL, showed (5.10).  Nothing is run."
+`st:parallel-execution` or NIL, showed.  Nothing is run."
   (let ((kind (and execution (parallel-execution-kind execution)))
         (*print-pretty* nil))
     (case kind

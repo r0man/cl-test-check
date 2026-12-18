@@ -1,6 +1,6 @@
 ;;;; protocol.lisp --- models, commands and the generic functions between them
 ;;;;
-;;;; PLAN 5.1.  Everything here depends on CLOSER-MOP only.
+;;;; Everything here depends on CLOSER-MOP only.
 
 (in-package #:test.check.stateful)
 
@@ -116,13 +116,13 @@ inspected, or NIL.")
   (:documentation
    "The base class of every model.
 
-An instance is one model state, a pure value (D4): ST:NEXT-STATE returns a
+An instance is one model state, a pure value: ST:NEXT-STATE returns a
 new instance, usually through ST:UPDATE, and no slot value is mutated."))
 
 (defclass command ()
   ((%answers :initarg :answers :initform '() :reader command-answers
              :documentation "The answers generated for the command's
-callouts, a list of (NAME ANSWER) entries (5.8)."))
+callouts, a list of (NAME ANSWER) entries."))
   (:documentation
    "The base class of every command.
 
@@ -184,7 +184,7 @@ as an initarg."
                                     slot))))))))
 
 (defun update (state &rest slots-and-values)
-  "Return a shallow copy of STATE with slots overridden (D4).
+  "Return a shallow copy of STATE with slots overridden.
 
 SLOTS-AND-VALUES is a plist.  A key is a slot's name, the keyword of that
 name, or one of the slot's initargs: (st:update state :items '(1 2)).  When
@@ -205,7 +205,7 @@ error."
     copy))
 
 ;;; ------------------------------------------------------------------
-;;; Prototypes (D14)
+;;; Prototypes
 ;;; ------------------------------------------------------------------
 
 (defun class-designator-prototype (designator base what)
@@ -228,7 +228,7 @@ error."
 
 MODEL is a class name, a class or any instance of the class.  The functions
 of the protocol with a MODEL parameter receive this object, so that their
-methods specialise on the class and are inherited (D14).  The prototype's
+methods specialise on the class and are inherited.  The prototype's
 slots are not initialised and must not be read."
   (class-designator-prototype model 'model "model"))
 
@@ -236,7 +236,7 @@ slots are not initialised and must not be read."
   "The prototype instance of a command class.
 
 COMMAND is a class name, a class or any instance of the class.  ST:WEIGHT
-and ST:ARGUMENTS receive this object (D14); its slots are not initialised."
+and ST:ARGUMENTS receive this object; its slots are not initialised."
   (class-designator-prototype command 'command "command"))
 
 ;;; ------------------------------------------------------------------
@@ -355,7 +355,7 @@ registered for the model, or was removed from it."
   (:documentation
    "A command cannot be built from a name and an argument plist: the name
 is not a command class, or the arguments do not fit the class's slots.  A
-saved case that signals this is stale (4.6)."))
+saved case that signals this is stale."))
 
 (document-functions
   (invalid-command-name
@@ -366,7 +366,7 @@ saved case that signals this is stale (4.6)."))
    "A string that says why the command could not be built."))
 
 (defun command-name (command)
-  "The name of COMMAND's class.  Steps and saved cases store it (D10)."
+  "The name of COMMAND's class.  Steps and saved cases store it."
   (class-name (class-of command)))
 
 (defgeneric command-argument-names (command)
@@ -394,7 +394,7 @@ lambda list of its function.")
   "The arguments of COMMAND as a fresh plist, in argument order.
 
 Each key is the keyword of an argument slot's name; unbound slots are left
-out.  This is the plist ST:ARGUMENTS generates (D20)."
+out.  This is the plist ST:ARGUMENTS generates."
   (loop for name in (command-argument-names command)
         when (slot-boundp command name)
           collect (slot-key name)
@@ -436,7 +436,7 @@ Signals ST:INVALID-COMMAND when a key names no argument."
     copy))
 
 (defun answer (command name)
-  "The answer generated for COMMAND's callout NAME (5.8).
+  "The answer generated for COMMAND's callout NAME.
 
 The second value is true when the command has an answer under that name.
 An answer is a real value in every phase, so ST:NEXT-STATE may inspect it."
@@ -517,7 +517,7 @@ during generation and shrink validation, where no real system exists."
   "Evaluate BODY with ST:*CONTEXT* unbound, whatever the caller bound it
 to.  Generation, validation and the replays of the shrinker run under it,
 so that a model function that reads the context there fails in the same
-way inside ST:WITH-CONTEXT as outside (5.1)."
+way inside ST:WITH-CONTEXT as outside."
   `(progv '(*context*) '()
      ,@body))
 
@@ -526,7 +526,7 @@ way inside ST:WITH-CONTEXT as outside (5.1)."
   (format nil "The context exists during execution only.  ST:WEIGHT, ~
 ST:ARGUMENTS, ST:CALLOUTS, ST:PRECONDITION and ST:NEXT-STATE also run ~
 during generation and shrink validation and must not use it; pass what a ~
-call needs as an argument (D9)."))
+call needs as an argument."))
 
 ;;; ------------------------------------------------------------------
 ;;; Generic functions
@@ -578,7 +578,7 @@ state.")
 
 (defgeneric arguments (state command-prototype)
   (:documentation
-   "A generator of the argument plist of the command (D20).
+   "A generator of the argument plist of the command.
 
 Called during generation and argument shrinking with a symbolic STATE and
 the command's class prototype.  The keys are the keywords of the command's
@@ -613,7 +613,7 @@ it is defined.  The default holds.")
    "Run COMMAND against the real system and return its result.
 
 COMMAND is a copy with its arguments resolved, CONTEXT the value
-ST:*CONTEXT* is bound to.  The model state is not available (D9).
+ST:*CONTEXT* is bound to.  The model state is not available.
 
 The lists, strings, vectors, arrays and hash tables among the arguments are
 fresh copies of what the case holds, so the system may modify them: the
@@ -631,11 +631,11 @@ branches of a parallel case as in a sequential run.")
 (defgeneric next-state (state command result)
   (:documentation
    "The state after COMMAND ran in STATE and returned RESULT: a new
-instance, usually made with ST:UPDATE (D4).
+instance, usually made with ST:UPDATE.
 
 Called in every phase.  During generation RESULT is a variable and STATE
 and the arguments may be symbolic.  The method may store RESULT or wrap it
-in ST:CALL; it must never branch on it (D16).  The default returns STATE.")
+in ST:CALL; it must never branch on it.  The default returns STATE.")
   (:method ((state model) (command command) result)
     (declare (ignore result))
     state))
@@ -686,7 +686,7 @@ The default is false: a condition fails the step.")
 (defgeneric callouts (state command)
   (:documentation
    "A generator of the external calls COMMAND is expected to make in
-STATE, with their answers (5.8, D24).
+STATE, with their answers.
 
 Called during generation, argument shrinking and validation with a
 symbolic STATE.  The default expects no call.")
@@ -697,7 +697,7 @@ symbolic STATE.  The default expects no call.")
   (:documentation
    "Build the real system for one execution and return its context.
 
-MODEL is the class prototype, STATE the initial state of the case (D23),
+MODEL is the class prototype, STATE the initial state of the case,
 which holds no symbolic value.  The default returns NIL.
 
 When the method signals, nothing was set up as far as the library can
@@ -720,7 +720,7 @@ value ST:SETUP returned.  The default does nothing.")
   (:documentation
    "Establish the context of one execution and call FUNCTION with it.
 
-MODEL is the class prototype, STATE the initial state of the case (D23).
+MODEL is the class prototype, STATE the initial state of the case.
 Returns what FUNCTION returns.  The default calls ST:SETUP, then FUNCTION,
 then ST:CLEANUP under UNWIND-PROTECT.  A model that relies on WITH-...
 macros specialises this function instead of ST:SETUP and ST:CLEANUP.")
@@ -741,7 +741,7 @@ FUNCTION.")
     (funcall function)))
 
 ;;; ------------------------------------------------------------------
-;;; State equality (5.7)
+;;; State equality
 ;;; ------------------------------------------------------------------
 
 (defgeneric state-equal (state-1 state-2)
@@ -749,7 +749,7 @@ FUNCTION.")
    "True when two model states, or two values held in them, are the same.
 
 The interleaving check, the verdict search and the comparison of the
-symbolic with the dynamic state (D16) use it.  The default compares
+symbolic with the dynamic state use it.  The default compares
 instances of one model or command class slot by slot, and values with
 EQUAL extended to descend into lists, vectors and hash tables; variables
 and symbolic calls compare by structure.  EQUALP is not used: strings that
@@ -819,7 +819,7 @@ the REPL: (st:with-context (queue) (put (new 1) 0)).
 MODEL is a class name and is not evaluated.  The context is established
 with ST:CALL-WITH-CONTEXT and ST:*CONTEXT* is bound to it, so a case pasted
 from a report runs as it stands.  The context is built from the model's
-ST:INITIAL-STATE unless :INITIAL-STATE gives another state (D23)."
+ST:INITIAL-STATE unless :INITIAL-STATE gives another state."
   `(call-with-bound-context
     ',model (lambda () ,@body)
     ,@(when initial-state-p `(:initial-state ,initial-state))))

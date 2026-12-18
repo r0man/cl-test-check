@@ -1,4 +1,4 @@
-;;;; protocol-tests.lisp --- PLAN 5.1
+;;;; protocol-tests.lisp --- the model and command protocol
 
 (in-package #:test.check.stateful.tests)
 
@@ -346,7 +346,7 @@
   ((password :initarg :password)))
 
 (define-test plain-mixins-contribute-arguments
-  ;; A mixin need not inherit from ST:COMMAND (D3).
+  ;; A mixin need not inherit from ST:COMMAND.
   (is equal '(user password)
       (st:command-argument-names (st:command-prototype 'login)))
   (let ((login (make-instance 'login :user 1 :password "x")))

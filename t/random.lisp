@@ -1,4 +1,4 @@
-;;;; random.lisp --- tests of the random number generator (plan 4.1)
+;;;; random.lisp --- tests of the random number generator
 
 (in-package #:test.check.tests)
 
@@ -44,7 +44,7 @@
 
 (define-test case-seeds-do-not-depend-on-earlier-cases
   :parent random
-  ;; D12: the seed of case I is a function of the run seed and I alone.
+  ;; The seed of case I is a function of the run seed and I alone.
   (p:is = (tc:case-seed-at 99 5) (tc:case-seed-at 99 5))
   (true (/= (tc:case-seed-at 99 5) (tc:case-seed-at 99 6)))
   (true (/= (tc:case-seed-at 99 5) (tc:case-seed-at 98 5))))

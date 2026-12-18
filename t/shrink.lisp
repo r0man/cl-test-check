@@ -1,4 +1,4 @@
-;;;; shrink.lisp --- tests of shrinking (plan 4.5)
+;;;; shrink.lisp --- tests of shrinking
 
 (in-package #:test.check.tests)
 
@@ -114,7 +114,7 @@
 
 (define-test two-failures-are-kept-apart
   :parent shrinking
-  ;; D18: the first failure shrinks to its own minimum; the other is
+  ;; The first failure shrinks to its own minimum; the other is
   ;; listed as a secondary failure and is never mistaken for the first.
   (let* ((property (tc:for-all ((xs (gen:list (gen:integer 0 100))))
                      (tc:is (< (length xs) 4))

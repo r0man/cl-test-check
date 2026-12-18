@@ -1,4 +1,4 @@
-;;;; symbolic-tests.lisp --- PLAN 5.2, the data forms of 5.4, the hash of 5.6
+;;;; symbolic-tests.lisp --- variables, symbolic calls, data forms, hashing
 
 (in-package #:test.check.stateful.tests)
 
@@ -365,7 +365,7 @@
     (false (st:state-equal answer (st:make-signalled :type 'type-error)))))
 
 (define-test signalled-refuses-symbolic-values
-  ;; They do not return false on a result that is not known yet (D16).
+  ;; They do not return false on a result that is not known yet.
   (dolist (reader (list #'st:signalled-p #'st:signalled-condition
                         #'st:signalled-type))
     (true (signals-specification-error

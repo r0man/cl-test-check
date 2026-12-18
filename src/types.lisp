@@ -1,4 +1,4 @@
-;;;; types.lisp --- generators from type specifiers (plan 4.3)
+;;;; types.lisp --- generators from type specifiers
 
 (in-package #:test.check)
 

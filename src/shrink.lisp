@@ -1,4 +1,4 @@
-;;;; shrink.lisp --- shrink passes and the shrink loop (plan 4.5)
+;;;; shrink.lisp --- shrink passes and the shrink loop
 ;;;;
 ;;;; Shrinking edits the recorded choice vector of a failing case and runs
 ;;;; generation again.  A candidate is accepted when it is smaller in the

@@ -1,6 +1,5 @@
 ;;;; performance-tests.lisp --- recorded thresholds for speed, allocation
-;;;; and shrink quality (plan 8: "Thresholds are recorded, and regressions
-;;;; fail CI")
+;;;; and shrink quality: thresholds are recorded, and regressions fail CI
 ;;;;
 ;;;; The figures in the comments were measured with `make bench` and
 ;;;; `make shrinking-challenge` on SBCL 2.6.4, aarch64, on 2026-11-18.
@@ -108,8 +107,8 @@ one of them must allocate nothing."
 #+sbcl
 (define-test a-replay-with-spans-conses-nothing
   :parent performance-regressions
-  ;; Measured: 0 bytes for each.  Spans go into preallocated vectors
-  ;; (plan 4.2), so a shrink attempt allocates the generated value only.
+  ;; Measured: 0 bytes for each.  Spans go into preallocated vectors,
+  ;; so a shrink attempt allocates the generated value only.
   (let ((source (tc::make-source)))
     (tc::seed-rng (tc::source-rng source) 2)
     (with-exact-allocation

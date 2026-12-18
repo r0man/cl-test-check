@@ -6,7 +6,7 @@
 (in-package #:test.check.stateful.tests)
 
 ;;; A tally: a counter held in the context, a cons cell.  SETUP builds it
-;;; from the initial state of the case (D23).
+;;; from the initial state of the case.
 
 (defvar *tally-ceiling* nil
   "When a number, the real tally never goes above it: the bug.")
@@ -54,7 +54,7 @@
   (:run  (* 10 id))
   (:post (tc:is (integerp result))))
 
-;;; Spans: the second argument's generator uses the first (D20).
+;;; Spans: the second argument's generator uses the first.
 
 (defvar *span-limit* nil
   "When a number, WIDTH is wrong for spans at least that wide: the bug.")
@@ -74,7 +74,7 @@
   (st:run-commands cmds))
 
 ;;; A pusher: the range of an argument depends on the state, so deleting
-;;; a step makes the buffers of the later ones stale (5.6).
+;;; a step makes the buffers of the later ones stale.
 
 (defvar *pusher-bug* nil
   "A predicate on the pushed number; where it is true PUSH-ABOVE answers

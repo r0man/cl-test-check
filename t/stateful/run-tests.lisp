@@ -1,4 +1,4 @@
-;;;; run-tests.lisp --- sequential execution (PLAN 5.5)
+;;;; run-tests.lisp --- sequential execution
 
 (in-package #:test.check.stateful.tests)
 
@@ -61,7 +61,7 @@
     (true passed)
     (is equal '() (st:execution-trace-entries trace))))
 
-;;; The context (D23)
+;;; The context
 
 (defvar *contexts* '())
 
@@ -110,7 +110,7 @@
         (is eql 3 (tally-total (st:trace-entry-state-before entry)))))))
 
 (define-test the-verdict-is-one-assertion
-  ;; D19: the verdict is recorded in the enclosing scope, the assertions of
+  ;; The verdict is recorded in the enclosing scope, the assertions of
   ;; the postcondition are not.
   (let ((*tally-ceiling* 4))
     (multiple-value-bind (value records count)
@@ -237,7 +237,7 @@
   ;; What the runner does not catch, CATCHING does not catch.
   (is eq :thrown (catch 'out (st:catching (throw 'out :thrown)))))
 
-;;; Timeouts (D11)
+;;; Timeouts
 
 (st:defmodel sleeper () ())
 
@@ -289,7 +289,7 @@
   (st:run-commands cmds))
 
 (define-test next-state-that-branches-on-its-result
-  ;; D16: the state comparison after every step catches it.
+  ;; The state comparison after every step catches it.
   (let ((*fickle-counter* 0))
     (multiple-value-bind (passed trace)
         (st:run-commands (sequence-of 'fickle '(draw-number) '(draw-number)))
@@ -413,7 +413,7 @@
     (true (tc:result-passed-p result))
     (true (assoc 'unwrap (st:command-frequencies result)))))
 
-;;; The step hook (5.9)
+;;; The step hook
 
 (define-test the-step-hook
   (let* ((events '())
@@ -539,7 +539,7 @@
   (:run  (list :wrong))
   (:next :n (1+ n))
   ;; Assertion style: the clause ends in WHEN, which returns NIL while N
-  ;; is small.  Its assertions decide, as in a property body (D19).
+  ;; is small.  Its assertions decide, as in a property body.
   (:post (when (>= n 2)
            (tc:is (eq result :right)))))
 

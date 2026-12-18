@@ -1,4 +1,4 @@
-;;;; generators.lisp --- the generator library (plan 4.3)
+;;;; generators.lisp --- the generator library
 ;;;;
 ;;;; Encoding rules that make shrinking work:
 ;;;;

@@ -1,5 +1,4 @@
 ;;;; runner.lisp --- check, recheck, and the restarts of a failure
-;;;; (plan 4.4, 4.6)
 
 (in-package #:test.check)
 
@@ -255,7 +254,7 @@ RESULT."
           (result-rejected result) rejected)))
 
 (defun run-single-case (run result investigate case-seed size)
-  "Run the one case with CASE-SEED at SIZE (D12) and record the outcome
+  "Run the one case with CASE-SEED at SIZE and record the outcome
 in RESULT."
   (start-case-from-seed run case-seed)
   (ecase (run-case run size)
@@ -430,9 +429,10 @@ update FAILURE with what was found."
       failure)))
 
 (defun signal-failure (result failure reporter break)
-  "Signal `property-failed` for FAILURE with the restarts of plan 4.6
-active.  With BREAK, enter the debugger and come back to it after every
-restart but CONTINUE."
+  "Signal `property-failed` for FAILURE with the restarts CONTINUE,
+DEBUG-MINIMAL, SHOW-ORIGINAL and SHRINK-MORE active; the last three only
+when the failure has a minimal case.  With BREAK, enter the debugger and
+come back to it after every restart but CONTINUE."
   (let ((condition (make-condition 'property-failed
                                    :failure failure :result result))
         (case-p (and (failure-minimal-case failure) t)))
@@ -571,11 +571,11 @@ stops at the first that fails.  That case is shrunk and reported, and
 
 SEED seeds the run, and NIL, the default, stands for a fresh random
 seed; every case has a seed of its own, derived from SEED and the case
-number (D12).  CASE-SEED, with SIZE, runs that one case
+number.  CASE-SEED, with SIZE, runs that one case
 again and nothing else.
 
 TIMEOUT is a number of seconds for one case.  The duration is measured,
-and a case that returns late fails as `timeout` (D11).  With INTERRUPT
+and a case that returns late fails as `timeout`.  With INTERRUPT
 true a case still running at the timeout is interrupted, which is unsafe
 for code that holds locks or connections.  TIME-BUDGET is a number of
 seconds for the whole run, checked between cases.
@@ -619,7 +619,7 @@ An entry that still fails is shrunk again and reported, and the entry is
 updated in place when shrinking found a smaller case.  An entry that now
 fails with another signature is reported as changed and updated.  A
 deterministic entry that passes is reported as passing and kept: it is a
-regression case (D22).  A nondeterministic or timeout entry is replayed
+regression case.  A nondeterministic or timeout entry is replayed
 up to REPEAT times; if none fails, it \"did not reproduce\", the report
 that was saved with it is shown, and the entry is kept.  An entry that
 can no longer be rebuilt is stale; the case from its seed is run instead

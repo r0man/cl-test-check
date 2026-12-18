@@ -1,7 +1,7 @@
 ;;;; linearize.lisp --- the two interleaving searches of parallel testing
 ;;;;
-;;;; PLAN 5.7.  Both searches are pure: they call the model through the
-;;;; protocol and touch neither threads nor the system under test.
+;;;; Both searches are pure: they call the model through the protocol and
+;;;; touch neither threads nor the system under test.
 ;;;;
 ;;;;  1. CHECK-INTERLEAVINGS and REPAIR-INTERLEAVINGS work on the symbolic
 ;;;;     state when a parallel case is generated or validated.
@@ -10,7 +10,7 @@
 ;;;;
 ;;;; THE ASSERTION-SCOPE SEAM.  The verdict search evaluates preconditions,
 ;;;; postconditions and invariants speculatively: most of them are expected
-;;;; to be false, and a false assertion there must fail nothing (D15).  It
+;;;; to be false, and a false assertion there must fail nothing.  It
 ;;;; does so through *SPECULATE-FUNCTION*, or the :SPECULATE argument of
 ;;;; FIND-INTERLEAVING: a function of a thunk that returns the verdict and
 ;;;; the assertion records.  The default, SPECULATE-IN-SCOPE, wraps the
@@ -211,8 +211,8 @@ there, is dropped instead.  So is every step that uses a variable which
 neither the prefix nor an earlier step of its own branch binds, the
 dependants of a dropped step among them; such a step is dropped where it
 stands, and nothing moves on its account.  None of this happens to a
-freshly generated case; it is the validation rule of 5.4 applied to a case
-whose steps were deleted.
+freshly generated case; it is the validation rule of `validate-steps`
+applied to a case whose steps were deleted.
 
 Returns five values: the new prefix and the new branches, as lists of steps
 and of lists of steps; the symbolic state after the new prefix; the steps
@@ -287,7 +287,7 @@ the one it then rejected in STATE, the model state before it.  REASON is
 :PRECONDITION, :POSTCONDITION or :UNEXPECTED-CONDITION, or :INVARIANT when
 every outcome was accepted and the final state breaks the invariant;
 OUTCOME is then NIL.  RECORDS holds the assertion records of the failed
-check; they are kept here and nowhere else (D15)."
+check; they are kept here and nowhere else."
   (reason nil :type (member :precondition :postcondition
                             :unexpected-condition :invariant)
           :read-only t)
@@ -346,7 +346,7 @@ speculation function that knows no assertions."
   (values (and (funcall thunk) t) '()))
 
 (defun speculate-in-scope (thunk)
-  "Call THUNK in an assertion scope of its own (D15).  Return true when
+  "Call THUNK in an assertion scope of its own.  Return true when
 it returned true and no assertion in it was false, and the records of the
 false assertions.  The default of ST:*SPECULATE-FUNCTION*."
   (multiple-value-bind (value records)
@@ -362,7 +362,7 @@ values: true when the check holds, that is when the thunk returned true and
 no assertion in it was false; and the assertion records, which the search
 stores in the ST:REJECTION of a failed check.  The function must open an
 assertion scope of its own around the thunk, so that a false assertion
-fails nothing outside (D15).  The default does so with
+fails nothing outside.  The default does so with
 TC:WITH-ASSERTION-SCOPE.")
 
 (defun find-interleaving (state branches

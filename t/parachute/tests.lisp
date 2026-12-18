@@ -1,4 +1,4 @@
-;;;; tests.lisp --- tests of the Parachute integration (plan 6)
+;;;; tests.lisp --- tests of the Parachute integration
 
 (in-package #:test.check.parachute.tests)
 

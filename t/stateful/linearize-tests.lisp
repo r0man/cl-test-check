@@ -1,4 +1,4 @@
-;;;; linearize-tests.lisp --- the two interleaving searches of PLAN 5.7
+;;;; linearize-tests.lisp --- the two interleaving searches of parallel testing
 
 (in-package #:test.check.stateful.tests)
 
