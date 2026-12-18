@@ -7,11 +7,13 @@
 
 @set VERSION 0.1.0
 
-@c Settings for the PDF manual.  The printed reports use characters that
-@c TeX's fonts lack: give them stand-ins, which Info and HTML do not need.
+@c Settings for the PDF manual: examples in the small font (dispenvsize),
+@c and stand-ins for the characters of the printed reports that TeX's fonts
+@c lack, which Info and HTML do not need.
 @iftex
 @finalout
 @exampleindent 0
+@set dispenvsize small
 @tex
 % The examples print the library's reports, which have long lines: set
 % them at 8pt rather than 9pt, which fits about 100 characters.
@@ -166,7 +168,7 @@ Packages are reached through package-local nicknames: @code{tc} for the engine,
 started in the root of the repository, once ASDF finds the system (@pxref{Installation and
 Development}).
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check")
 
 (defpackage #:example
@@ -179,15 +181,15 @@ Development}).
   (equal xs (reverse (reverse xs))))
 
 (tc:check 'reverse-involutive)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ REVERSE-INVOLUTIVE passed 100 cases (seed 2016389515109161968)
-@end smallexample
+@end example
 
 A property that does not hold: a sort that loses duplicates.
 
-@smalllisp
+@example common-lisp
 (defun my-sort (xs)
   "Sorts, but drops duplicates: the bug."
   (sort (remove-duplicates xs) #'<))
@@ -200,9 +202,9 @@ A property that does not hold: a sort that loses duplicates.
           do (tc:is (<= a b)))))
 
 (tc:check 'sort-keeps-length :seed 42)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ SORT-KEEPS-LENGTH falsified after 4 cases; shrunk in 15 attempts, 3 accepted (0 ms)
 
   xs = (0 0)
@@ -213,7 +215,7 @@ A property that does not hold: a sort that loses duplicates.
 
   seed 42, case seed 6349198060258255764, size 3
   replay: (tc:check 'example::sort-keeps-length :case-seed 6349198060258255764 :size 3)
-@end smallexample
+@end example
 
 The report shows the smallest failing case the shrinker found, the assertion
 that was false with its values, and the form that runs this one case again.
@@ -232,15 +234,15 @@ what the result must be (@code{:post}). The stateful layer has the nickname @cod
 Load the stateful system and the example, and work in the example's
 package, which has the three nicknames:
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/stateful")
 (load "examples/circular-buffer.lisp")
 (in-package #:test.check.examples.circular-buffer)
-@end smalllisp
+@end example
 
 This is the model and the property, as the file defines them:
 
-@smalllisp
+@example common-lisp
 (st:defmodel queue ()
   ((ptr :initform nil)
    (capacity :initform 0)
@@ -270,16 +272,16 @@ This is the model and the property, as the file defines them:
 
 (tc:defproperty queue-sequential ((cmds (st:commands 'queue)))
   (st:run-commands cmds))
-@end smalllisp
+@end example
 
 With one of the buffer's bugs switched on:
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :size-modulo-capacity))
   (tc:check 'queue-sequential :seed 1))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ QUEUE-SEQUENTIAL falsified: postcondition of SIZE after 17 cases; shrunk 24 → 3 commands (18 attempts, 1 ms)
 
   cmds =
@@ -306,7 +308,7 @@ With one of the buffer's bugs switched on:
    27.8% PUT
    22.2% NEW
    13.0% GET
-@end smallexample
+@end example
 
 A sequence of 24 commands failed and was shrunk to three: a buffer of
 capacity 1 that holds one element reports the size 0. @ref{Circular Buffer
@@ -392,20 +394,20 @@ MIT; see @uref{https://github.com/r0man/cl-test-check/tree/main/LICENSE, LICENSE
 The library is not in Quicklisp. Put the repository where ASDF finds it, or
 load the system definition by hand:
 
-@smalllisp
+@example common-lisp
 (asdf:load-asd "/path/to/cl-test-check/test-check.asd")
 (asdf:load-system "test-check/stateful")   ; loads test-check too
-@end smalllisp
+@end example
 
 The repository has a Guix file that provides SBCL and the dependencies.
 All development commands run inside that shell:
 
-@smallexample
+@example
 guix shell -D -f guix.scm               # a shell with SBCL and dependencies
 guix shell -D -f guix.scm -- make test     # the three test suites
 guix shell -D -f guix.scm -- make compile  # recompile everything; warnings are errors
 guix shell -D -f guix.scm -- make bench    # engine benchmarks; prints a table
-@end smallexample
+@end example
 
 @code{make test} runs @code{test-core}, @code{test-stateful} and @code{test-parachute}, which
 can also be run one at a time. The suites run with the failure database
@@ -417,15 +419,15 @@ rewrites @file{doc/shrinking-challenge.texi}, the appendix
 The suites also run on ECL. @code{guix-ecl.scm} is the ECL variant of the
 package; ECL compiles through C, so a full run takes several minutes:
 
-@smallexample
+@example
 guix shell -D -f guix-ecl.scm                         # a shell with ECL and dependencies
 guix shell -D -f guix-ecl.scm -- make test LISP=ecl   # the three test suites on ECL
 guix build -f guix-ecl.scm                            # build the ECL package and run its tests
-@end smallexample
+@end example
 
 To run one of the examples from a shell:
 
-@smallexample
+@example
 guix shell -D -f guix.scm -- sbcl --noinform --non-interactive --no-userinit \
   --eval '(require :asdf)' \
   --eval '(asdf:load-asd (truename "test-check.asd"))' \
@@ -433,7 +435,7 @@ guix shell -D -f guix.scm -- sbcl --noinform --non-interactive --no-userinit \
   --eval '(setf test.check:*database-mode* :off)' \
   --load examples/circular-buffer.lisp \
   --eval '(test.check:check (quote test.check.examples.circular-buffer:queue-sequential))'
-@end smallexample
+@end example
 
 @menu
 * A REPL in Emacs with SLY or SLIME::
@@ -451,7 +453,7 @@ The simplest way is to let Emacs start SBCL inside the Guix shell. Add the
 implementation to your Emacs configuration; SLY and SLIME then load their
 own server into it, so the versions always match.
 
-@smallexample
+@example
 ;; SLY
 (setq sly-lisp-implementations
       '((test-check ("guix" "shell" "-D" "-f" "guix.scm" "--" "sbcl"))))
@@ -459,7 +461,7 @@ own server into it, so the versions always match.
 ;; SLIME
 (setq slime-lisp-implementations
       '((test-check ("guix" "shell" "-D" "-f" "guix.scm" "--" "sbcl"))))
-@end smallexample
+@end example
 
 Run @kbd{M-x sly} or @kbd{M-x slime} from a buffer in the top directory of the
 repository (@file{README.md}, say, or a Dired buffer of it), so that @code{guix.scm}
@@ -471,7 +473,7 @@ server comes from the Guix package @code{sbcl-slynk} for SLY or
 @code{sbcl-slime-swank} for SLIME, and its version has to match the one of the
 Emacs package (@code{emacs-sly} and @code{emacs-slime} from Guix do).
 
-@smallexample
+@example
 # SLY; then M-x sly-connect RET localhost RET 4005 RET
 guix shell -D -f guix.scm sbcl sbcl-slynk -- sbcl \
   --eval '(require :asdf)' \
@@ -483,15 +485,15 @@ guix shell -D -f guix.scm sbcl sbcl-slime-swank -- sbcl \
   --eval '(require :asdf)' \
   --eval '(asdf:load-system "swank")' \
   --eval '(swank:create-server :port 4005 :dont-close t)'
-@end smallexample
+@end example
 
 Either way, load the library at the REPL. The dependencies come from the
 Guix shell; the library itself is loaded from the checkout:
 
-@smalllisp
+@example common-lisp
 (asdf:load-asd (truename "test-check.asd"))
 (asdf:load-system "test-check/stateful")
-@end smalllisp
+@end example
 
 @node Building This Manual
 @section Building This Manual
@@ -504,12 +506,12 @@ appendix @ref{Shrinking Challenge Results} is generated into
 Building the manual needs GNU Texinfo, and TeX for the PDF; the Guix
 development shell provides both:
 
-@smallexample
+@example
 guix shell -D -f guix.scm -- make info   # doc/test-check.info
 guix shell -D -f guix.scm -- make html   # doc/html/index.html, one page
 guix shell -D -f guix.scm -- make pdf    # doc/test-check.pdf
 guix shell -D -f guix.scm -- make doc    # all three
-@end smallexample
+@end example
 
 To read the Info
 manual in Emacs, type @kbd{C-u C-h i} and give it the file
@@ -537,7 +539,7 @@ generators; @code{test-check/stateful} adds models and commands;
 A test package reaches the library through package-local nicknames. The
 manual uses these three throughout:
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/stateful")
 
 (defpackage #:example
@@ -546,7 +548,7 @@ manual uses these three throughout:
                     (#:gen #:test.check.generators)
                     (#:st #:test.check.stateful)))
 (in-package #:example)
-@end smalllisp
+@end example
 
 Do not @code{:use} @code{test.check.generators}: it exports @code{list}, @code{integer}, @code{let}
 and other names of @code{common-lisp}.
@@ -555,9 +557,9 @@ A failing run saves its minimal case under @code{.test-check/} in the current
 directory (@pxref{The failure database}). To keep experiments at the
 REPL from writing there, turn the database off first:
 
-@smalllisp
+@example common-lisp
 (setf tc:*database-mode* :off)
-@end smalllisp
+@end example
 
 All output in this manual was produced with the database off unless the text
 says otherwise.
@@ -657,16 +659,16 @@ ECL, and the one bound on shrinking time is skipped there.
 @code{tc:defproperty} defines a named property: a list of bindings, each a
 variable and a generator form, and a body that is run with generated values.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty reverse-involutive ((xs (gen:list (gen:integer))))
   (equal xs (reverse (reverse xs))))
 
 (tc:check 'reverse-involutive)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ REVERSE-INVOLUTIVE passed 100 cases (seed 2016389515109161968)
-@end smallexample
+@end example
 
 @code{tc:check} generates cases, by default 100, and stops at the first that
 fails. Each case is generated at a @emph{size}, a number that generators use to
@@ -677,9 +679,9 @@ case has a seed of its own, derived from the run seed and the case number.
 @code{tc:for-all} makes an anonymous property with the same syntax, for use at
 the REPL:
 
-@smalllisp
+@example common-lisp
 (tc:check (tc:for-all ((x (gen:integer))) (= x (- (- x)))))
-@end smalllisp
+@end example
 
 The most used arguments of @code{tc:check}:
 
@@ -709,7 +711,7 @@ passed, @code{tc:result-failure} returns the failure object, and
 @cindex report, reading
 @cindex failure class
 
-@smalllisp
+@example common-lisp
 (defun my-sort (xs)
   "Sorts, but drops duplicates: the bug."
   (sort (remove-duplicates xs) #'<))
@@ -722,9 +724,9 @@ passed, @code{tc:result-failure} returns the failure object, and
           do (tc:is (<= a b)))))
 
 (tc:check 'sort-keeps-length :seed 42)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ SORT-KEEPS-LENGTH falsified after 4 cases; shrunk in 15 attempts, 3 accepted (0 ms)
 
   xs = (0 0)
@@ -735,7 +737,7 @@ passed, @code{tc:result-failure} returns the failure object, and
 
   seed 42, case seed 6349198060258255764, size 3
   replay: (tc:check 'example::sort-keeps-length :case-seed 6349198060258255764 :size 3)
-@end smallexample
+@end example
 
 @itemize @bullet
 @item
@@ -797,16 +799,16 @@ The reason for the rule is that a body made of assertions often ends in a
 form that returns @code{nil}. This property is in assertion style and passes,
 also on the empty list, where @code{dolist} returns @code{nil} and no assertion runs:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty all-small ((xs (gen:list (gen:integer 0 5))))
   (dolist (x xs) (tc:is (<= x 5))))
 
 (tc:check 'all-small :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ ALL-SMALL passed 100 cases (seed 1)
-@end smallexample
+@end example
 
 The source search cannot see an assertion made in a helper function. The
 next body names no assertion operator, so it is in boolean style. In a case
@@ -814,16 +816,16 @@ that evaluates an assertion through the helper, the return value is ignored
 after all; but on the empty list no assertion runs, @code{dolist} returns @code{nil},
 and the case fails:
 
-@smalllisp
+@example common-lisp
 (defun check-small (x) (tc:is (<= x 5)))
 
 (tc:defproperty helper-style ((xs (gen:list (gen:integer 0 5))))
   (dolist (x xs) (check-small x)))
 
 (tc:check 'helper-style :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ HELPER-STYLE falsified after 1 case; shrunk in 1 attempt, 0 accepted (0 ms)
 
   xs = NIL
@@ -834,22 +836,22 @@ and the case fails:
 
   seed 1, case seed 10451216379200822465, size 0
   replay: (tc:check 'example::helper-style :case-seed 10451216379200822465 :size 0)
-@end smallexample
+@end example
 
 The report names both remedies. The option @code{(:result nil)} makes the return
 value never count; @code{(:result t)} makes it count always.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty helper-style-2 ((xs (gen:list (gen:integer 0 5))))
   (:result nil)
   (dolist (x xs) (check-small x)))
 
 (tc:check 'helper-style-2 :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ HELPER-STYLE-2 passed 100 cases (seed 1)
-@end smallexample
+@end example
 
 A package that defines its own assertion macros registers them with
 @code{tc:define-assertion-operator}, in a file or form that is compiled before
@@ -863,14 +865,14 @@ the properties that use them.
 the values of its arguments are recorded. An optional string is shown in
 the report:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty msg ((x (gen:integer)) (y (gen:integer)))
   (tc:is (< (+ x y) 10) "sums stay small"))
 
 (tc:check 'msg :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ MSG falsified after 15 cases; shrunk in 18 attempts, 2 accepted (0 ms)
 
   x = 0
@@ -881,7 +883,7 @@ the report:
 
   seed 1, case seed 8042142155559163816, size 14
   replay: (tc:check 'example::msg :case-seed 8042142155559163816 :size 14)
-@end smallexample
+@end example
 
 @code{(tc:is= expected actual)} compares with @code{equal}, or with the function
 given as @code{:test}, and reports both values. @code{(tc:is< a b ...)} asserts that
@@ -900,14 +902,14 @@ whatever was done with the value the assertion returned.
 
 So an assertion cannot be used as a test whose result is then combined:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty one-or-two ((a (gen:element '(1 2))))
   (or (tc:is= 1 a) (tc:is= 2 a)))
 
 (tc:check 'one-or-two :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ ONE-OR-TWO falsified after 1 case; shrunk in 2 attempts, 0 accepted (0 ms)
 
   a = 2
@@ -918,15 +920,15 @@ So an assertion cannot be used as a test whose result is then combined:
 
   seed 1, case seed 10451216379200822465, size 0
   replay: (tc:check 'example::one-or-two :case-seed 10451216379200822465 :size 0)
-@end smallexample
+@end example
 
 When @code{a} is 2, the first assertion is false and is recorded; that the @code{or}
 then succeeds changes nothing. Combine the conditions inside one assertion:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty one-or-two-right ((a (gen:element '(1 2))))
   (tc:is (or (= a 1) (= a 2))))
-@end smalllisp
+@end example
 
 Assertions do not transfer control so that code can evaluate a check
 speculatively. @code{tc:with-assertion-scope} opens a nested scope and returns
@@ -937,15 +939,15 @@ Because the body continues after a false assertion, later code often
 signals an error on the same bad value. The @emph{first failing event} decides
 the failure class; the error is shown after the assertion:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty first-event ((xs (gen:list (gen:integer))))
   (tc:is (consp xs))
   (tc:is (integerp (car (the cons xs)))))
 
 (tc:check 'first-event :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ FIRST-EVENT falsified after 1 case; shrunk in 1 attempt, 0 accepted (1 ms)
 
   xs = NIL
@@ -962,7 +964,7 @@ the failure class; the error is shown after the assertion:
 
   seed 1, case seed 10451216379200822465, size 0
   replay: (tc:check 'example::first-event :case-seed 10451216379200822465 :size 0)
-@end smallexample
+@end example
 
 An assertion belongs to the thread that opened the scope. One evaluated in
 a thread the body started records nowhere; see the documentation string of
@@ -978,14 +980,14 @@ a thread the body started records nowhere; see the documentation string of
 A body that signals an error fails as @code{signalled}. The report shows the
 condition and the backtrace taken where it was signalled:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty div ((x (gen:integer)) (y (gen:integer)))
   (integerp (floor x y)))
 
 (tc:check 'div :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ DIV signalled DIVISION-BY-ZERO after 1 case; shrunk in 2 attempts, 1 accepted (1 ms)
 
   x = 0
@@ -1001,7 +1003,7 @@ condition and the backtrace taken where it was signalled:
 
   seed 1, case seed 10451216379200822465, size 0
   replay: (tc:check 'example::div :case-seed 10451216379200822465 :size 0)
-@end smallexample
+@end example
 
 Which conditions count is set by @code{tc:*signalled-condition-type*}, by
 default errors and stack exhaustion.
@@ -1009,32 +1011,32 @@ default errors and stack exhaustion.
 @code{tc:assume} rejects a case that does not meet a condition; a rejected case
 counts neither as passed nor as failed:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty some-rejected ((x (gen:integer)) (y (gen:integer)))
   (tc:assume (/= y 0))
   (integerp (floor x y)))
 
 (tc:check 'some-rejected :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ SOME-REJECTED passed 100 cases, 7 rejected (seed 1)
-@end smallexample
+@end example
 
 A timeout is cooperative: the case is measured, and fails when it returns
 late. Nothing is interrupted unless @code{:interrupt t} is passed, which is
 unsafe for code that holds locks or connections.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty slow ((x (gen:integer 0 10)))
   (:timeout 0.01)
   (when (> x 5) (sleep 0.05))
   t)
 
 (tc:check 'slow :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ SLOW timed out after 3 cases; shrunk in 6 attempts, 1 accepted (100 ms)
 
   x = 6
@@ -1043,7 +1045,7 @@ unsafe for code that holds locks or connections.
 
   seed 1, case seed 17911839290282890590, size 2
   replay: (tc:check 'example::slow :case-seed 17911839290282890590 :size 2)
-@end smallexample
+@end example
 
 @node Statistics
 @section Statistics
@@ -1054,7 +1056,7 @@ unsafe for code that holds locks or connections.
 @code{tc:collect} counts it under a value, and the report of a passing run shows
 the distribution:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty stats ((xs (gen:list (gen:integer))))
   (tc:classify (null xs) "empty")
   (tc:classify (> (length xs) 5) "long")
@@ -1062,9 +1064,9 @@ the distribution:
   (equal xs (reverse (reverse xs))))
 
 (tc:check 'stats :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ STATS passed 100 cases (seed 1)
    81.0% long
     3.0% empty
@@ -1072,24 +1074,24 @@ the distribution:
     6.0% 1
     3.0% 0
     2.0% 2
-@end smallexample
+@end example
 
 @code{tc:cover} is @code{tc:classify} with a requirement: the run fails when the
 label is under-represented, although no case failed.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty covered ((xs (gen:list (gen:integer))))
   (tc:cover 50 (null xs) "empty")
   (equal xs (reverse (reverse xs))))
 
 (tc:check 'covered :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ COVERED has insufficient coverage
 
   empty: 3.0% of the cases, at least 50% required.
-@end smallexample
+@end example
 
 @node Shrinking and the failure signature
 @section Shrinking and the failure signature
@@ -1106,16 +1108,16 @@ down, and the report would describe a bug that was not the one found.
 A case that fails with another signature is kept as a @emph{secondary failure}
 and listed after the main one:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty two-bugs ((xs (gen:list (gen:integer 0 100))))
   (tc:is (< (length xs) 4))
   (when (find-if (lambda (x) (>= x 90)) xs)
     (error "too big")))
 
 (tc:check 'two-bugs :seed 5 :cases 300)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ TWO-BUGS falsified after 21 cases; shrunk in 9 attempts, 3 accepted (0 ms)
 
   xs = (0 0 0 0)
@@ -1131,7 +1133,7 @@ and listed after the main one:
   xs = (22 90 17)
   The body signalled SIMPLE-ERROR:
     too big
-@end smallexample
+@end example
 
 Secondary failures are not shrunk. At most 8 are held.
 
@@ -1161,14 +1163,14 @@ With @code{tc:*break-on-failure*} true, or @code{:break-on-failure t}, @code{tc:
 enters the debugger with this condition, and the restarts can be chosen
 there. A handler can invoke them too; each has a function of the same name:
 
-@smalllisp
+@example common-lisp
 (handler-bind ((tc:property-failed #'tc:show-original))
   (tc:check 'div :seed 1))
-@end smalllisp
+@end example
 
 After the usual report this prints:
 
-@smallexample
+@example
 The first failing case of DIV:
 
   x = 0
@@ -1177,7 +1179,7 @@ The first failing case of DIV:
   The body signalled DIVISION-BY-ZERO:
     arithmetic error DIVISION-BY-ZERO signalled
     Operation was (/ 0 0).
-@end smallexample
+@end example
 
 @c ====================================================================
 @node Generators
@@ -1201,7 +1203,7 @@ A generator is an object that produces values from random choices and a
 size. @code{gen:sample} returns values at sizes 0, 1, 2 and so on, and
 @code{gen:generate} returns one value; both take a @code{:seed}.
 
-@smalllisp
+@example common-lisp
 (gen:sample (gen:integer) :seed 1)
 ;; => (0 1 2 -1 2 -3 2 -3 -8 4)
 
@@ -1212,7 +1214,7 @@ size. @code{gen:sample} returns values at sizes 0, 1, 2 and so on, and
                          (gen:ascii-string :max-length 5))
               :seed 1)
 ;; => (NIL :IPD ".")
-@end smalllisp
+@end example
 
 The library, by group; the reference has the arguments of each:
 
@@ -1241,11 +1243,11 @@ collected, so names drawn without a bound would fill a package for good.
 @code{gen:symbol} interns in the package @code{TEST.CHECK.SYMBOLS} unless given
 @code{:package}:
 
-@smalllisp
+@example common-lisp
 (gen:sample (gen:symbol) :seed 1 :count 5)
 ;; => (TEST.CHECK.SYMBOLS::VR TEST.CHECK.SYMBOLS::TIX TEST.CHECK.SYMBOLS::C
 ;;     TEST.CHECK.SYMBOLS::WBH TEST.CHECK.SYMBOLS::VNO)
-@end smalllisp
+@end example
 
 @end itemize
 
@@ -1255,10 +1257,10 @@ A binding form takes a generator, never a bare type specifier:
 @code{(integer 0 100)} cannot be told from a function call when the macro
 expands. Wrap a type in @code{gen:of-type}:
 
-@smalllisp
+@example common-lisp
 (gen:sample (gen:of-type '(or null (integer 0 100))) :seed 1)
 ;; => (51 NIL 20 97 NIL 72 NIL 88 63 NIL)
-@end smalllisp
+@end example
 
 Types defined with @code{deftype} that expand to supported types work as they
 are; for others, define a method on @code{gen:type-generator}.
@@ -1272,7 +1274,7 @@ are; for others, define a method on @code{gen:type-generator}.
 @code{gen:let} draws its bindings in sequence, and a generator form may use the
 variables bound before it. Bindings in @code{tc:defproperty} work the same way.
 
-@smalllisp
+@example common-lisp
 (defun range ()
   (gen:let ((lo (gen:integer 0 10))
             (hi (gen:integer lo 20)))
@@ -1284,9 +1286,9 @@ variables bound before it. Bindings in @code{tc:defproperty} work the same way.
 (tc:check (tc:for-all ((r (range)))
             (tc:is (< (- (cdr r) (car r)) 7)))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 1 case; shrunk in 7 attempts, 2 accepted (0 ms)
 
   r = (0 . 7)
@@ -1295,7 +1297,7 @@ variables bound before it. Bindings in @code{tc:defproperty} work the same way.
     with: 7 7
 
   seed 1, case seed 10451216379200822465, size 0
-@end smallexample
+@end example
 
 Both parts shrank, although the second depends on the first. @code{gen:bind} is
 the same thing as a function, for programmatic use.
@@ -1357,7 +1359,7 @@ integers.
 below only the order differs. The property fails for any @code{n} of 5 or more,
 whatever @code{s} is:
 
-@smalllisp
+@example common-lisp
 (defun bad-shape ()
   (gen:one-of (gen:list (gen:integer) :min-length 1)
               (gen:return :none)))
@@ -1367,27 +1369,27 @@ whatever @code{s} is:
               (gen:list (gen:integer) :min-length 1)))
 
 (tc:check (tc:for-all ((s (bad-shape)) (n (gen:integer))) (< n 5)) :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 9 cases; shrunk in 19 attempts, 6 accepted (0 ms)
 
   s = (0)
   n = 5
   ...
-@end smallexample
+@end example
 
-@smalllisp
+@example common-lisp
 (tc:check (tc:for-all ((s (good-shape)) (n (gen:integer))) (< n 5)) :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 7 cases; shrunk in 13 attempts, 3 accepted (0 ms)
 
   s = :NONE
   n = 5
   ...
-@end smallexample
+@end example
 
 With the list first, the minimal case carries a list that has nothing to do
 with the failure. In a recursive generator this rule is what makes values
@@ -1403,16 +1405,16 @@ elements. Build collections with @code{gen:list}, @code{gen:vector}, @code{gen:s
 the like; when the length must depend on another value, pass it as
 @code{:length}, @code{:min-length} or @code{:max-length}:
 
-@smalllisp
+@example common-lisp
 (tc:check (tc:for-all ((pair (gen:let ((n (gen:integer 0 20))
                                        (xs (gen:list (gen:integer)
                                                      :length n)))
                                (cons n xs))))
             (tc:is (< (length (cdr pair)) 3)))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 1 case; shrunk in 26 attempts, 14 accepted (1 ms)
 
   pair = (3 0 0 0)
@@ -1421,7 +1423,7 @@ the like; when the length must depend on another value, pass it as
     with: 3 3
 
   seed 1, case seed 10451216379200822465, size 0
-@end smallexample
+@end example
 
 @strong{Build valid values; do not filter.} @code{gen:such-that} draws again when its
 predicate fails, up to @code{:max-tries} times, and then rejects the case. Every
@@ -1445,7 +1447,7 @@ way. @code{gen:recursive} arranges this: it takes a generator of leaves and a
 function that wraps a generator of smaller structures, applies the same
 wrapper at every level, and puts the leaf first.
 
-@smalllisp
+@example common-lisp
 (defstruct node left right)
 
 (defun tree ()
@@ -1461,9 +1463,9 @@ wrapper at every level, and puts the leaf first.
 
 (tc:check (tc:for-all ((tree (tree))) (tc:is (< (depth tree) 2)))
           :seed 1 :cases 300)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 7 cases; shrunk in 32 attempts, 4 accepted (0 ms)
 
   tree = #S(NODE :LEFT 0 :RIGHT #S(NODE :LEFT 0 :RIGHT 0))
@@ -1472,7 +1474,7 @@ wrapper at every level, and puts the leaf first.
     with: 2 2
 
   seed 1, case seed 16184226688143867045, size 2
-@end smallexample
+@end example
 
 When writing recursion by hand, use the size to bound the depth
 (@code{gen:sized}, @code{gen:resize}) and keep each level's draws identical.
@@ -1488,7 +1490,7 @@ with @code{tc:draw-choice} (an integer from 0 to a maximum, 0 being the
 simplest) and @code{tc:draw-boolean} (false being the simpler), or with
 @code{gen:draw} on other generators.
 
-@smalllisp
+@example common-lisp
 (defun even-integer (max)
   "A generator of the even integers in [0, MAX]; shrinks toward 0."
   (gen:make-generator
@@ -1500,9 +1502,9 @@ simplest) and @code{tc:draw-boolean} (false being the simpler), or with
 ;; => (42 4 78 76 40 46 8 78 50 16)
 
 (tc:check (tc:for-all ((n (even-integer 100))) (tc:is (< n 37))) :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified after 1 case; shrunk in 11 attempts, 2 accepted (0 ms)
 
   n = 38
@@ -1511,7 +1513,7 @@ simplest) and @code{tc:draw-boolean} (false being the simpler), or with
     with: 38 37
 
   seed 1, case seed 10451216379200822465, size 0
-@end smallexample
+@end example
 
 The rules: map 0 to the simplest value; map a lower choice to a value that
 is no more complex; take every random decision through the source. A
@@ -1532,12 +1534,12 @@ the chapter at the REPL, load the file from the root of the repository
 instead of typing the definitions, and work in its package, which has the
 three nicknames of the setup chapter (@pxref{Setup}):
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/stateful")
 (load "examples/circular-buffer.lisp")
 (in-package #:test.check.examples.circular-buffer)
 (setf tc:*database-mode* :off)
-@end smalllisp
+@end example
 
 The runs of the chapter then print what is shown.
 
@@ -1559,7 +1561,7 @@ A bounded queue of integers in a ring of cells, after the C code in John
 Hughes's talk ``Testing the Hard Stuff and Staying Sane''. The special
 variable @code{*bug*} switches on one of the three bugs of the talk.
 
-@smalllisp
+@example common-lisp
 (defvar *bug* nil
   "Which bug the buffer has; NIL for the correct one.")
 
@@ -1596,7 +1598,7 @@ underflow."
       (:negative-remainder (rem difference count))
       (:absolute-value (rem (abs difference) count))
       (t (mod difference count)))))
-@end smalllisp
+@end example
 
 Like the original, @code{buffer-put} does not check for overflow and
 @code{buffer-get} does not check for underflow. The model has to say when they
@@ -1634,12 +1636,12 @@ known yet.
 @section The model
 @cindex model
 
-@smalllisp
+@example common-lisp
 (st:defmodel queue ()
   ((ptr :initform nil)
    (capacity :initform 0)
    (items :initform '())))
-@end smalllisp
+@end example
 
 @code{st:defmodel} is @code{defclass} with @code{st:model} among the superclasses. An
 instance is one model @emph{state} and is treated as a pure value: nothing ever
@@ -1654,7 +1656,7 @@ needs it only to pass it to later commands.
 @cindex commands
 @cindex defcommand
 
-@smalllisp
+@example common-lisp
 (st:defcommand new (queue) ((n (gen:integer 1 4)))
   (:pre  (null ptr))
   (:run  (make-buffer n))
@@ -1676,7 +1678,7 @@ needs it only to pass it to later commands.
   (:pre  (and ptr t))
   (:run  (buffer-size q))
   (:post (tc:is= (length items) result)))
-@end smalllisp
+@end example
 
 @code{(st:defcommand name (model) (argument ...) clause ...)} defines one
 command of the model. Reading @code{put}:
@@ -1725,7 +1727,7 @@ no buffer, so every sequence begins with one @code{new}. And its @code{:next} st
 @code{defcommand} refuses a name it does not own. @code{get} is a symbol of
 @code{common-lisp}; the example's package shadows it:
 
-@smalllisp
+@example common-lisp
 (defpackage #:test.check.examples.circular-buffer
   (:use #:common-lisp)
   (:shadow #:get)
@@ -1733,16 +1735,16 @@ no buffer, so every sequence begins with one @code{new}. And its @code{:next} st
                     (#:gen #:test.check.generators)
                     (#:st #:test.check.stateful))
   (:export #:*bug* #:queue #:new #:put #:get #:size #:queue-sequential))
-@end smalllisp
+@end example
 
 Without the @code{:shadow}, the definition is refused with an error that names
 the remedies. This one is for a command called @code{push}:
 
-@smallexample
+@example
 COMMAND-DEFINITION-ERROR: PUSH cannot name a command in the package EXAMPLE: it is a symbol of COMMON-LISP, and a command name names a class and, by default, a function.  ST:DEFCOMMAND never defines a name that another package owns.  Do one of these:
   1. shadow the symbol in the test package: (:shadow #:push) in its DEFPACKAGE;
   2. choose another name, such as stack-model-push.
-@end smallexample
+@end example
 
 @code{defcommand} likewise refuses to redefine a function that other code
 defined, and an argument that has the name of a model slot.
@@ -1751,10 +1753,10 @@ defined, and an argument that has the name of a model slot.
 @section The property
 @cindex sequential property
 
-@smalllisp
+@example common-lisp
 (tc:defproperty queue-sequential ((cmds (st:commands 'queue)))
   (st:run-commands cmds))
-@end smalllisp
+@end example
 
 @code{(st:commands 'queue)} is an ordinary generator; its value is a command
 sequence. @code{st:run-commands} runs it and records its verdict as an
@@ -1763,18 +1765,18 @@ forms can stand beside it.
 
 With the correct buffer:
 
-@smalllisp
+@example common-lisp
 (tc:check 'queue-sequential :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ QUEUE-SEQUENTIAL passed 100 cases (seed 1)
   commands: 2350 in 100 sequences
    42.9% SIZE
    28.9% PUT
    24.5% GET
     3.8% NEW
-@end smallexample
+@end example
 
 Every stateful run ends with the frequency of the commands in the
 sequences it generated. Read it: a command that hardly ever appears is
@@ -1783,12 +1785,12 @@ hardly tested. @code{new} is rare here by design.
 @node The first bug
 @section The first bug
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :size-modulo-capacity))
   (tc:check 'queue-sequential :seed 1))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ QUEUE-SEQUENTIAL falsified: postcondition of SIZE after 17 cases; shrunk 24 → 3 commands (18 attempts, 1 ms)
 
   cmds =
@@ -1815,7 +1817,7 @@ hardly tested. @code{new} is rare here by design.
    27.8% PUT
    22.2% NEW
    13.0% GET
-@end smallexample
+@end example
 
 How to read it:
 
@@ -1854,14 +1856,14 @@ The printed form is runnable. Every command is a function, and
 @code{st:with-context} sets up what the commands need (nothing here;
 @pxref{The context}):
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :size-modulo-capacity))
   (st:with-context (queue)
     (let* ((q (new 1)))
       (put q 0)
       (size q))))
 ;; => 0
-@end smalllisp
+@end example
 
 It reproduces the calls, not the verdict. To run the case against the
 model again use the stepper (@pxref{The stepper}) or @code{tc:recheck}
@@ -1870,12 +1872,12 @@ model again use the stepper (@pxref{The stepper}) or @code{tc:recheck}
 @node The other two bugs
 @section The other two bugs
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :negative-remainder))
   (tc:check 'queue-sequential :seed 1 :cases 1000))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ QUEUE-SEQUENTIAL falsified: postcondition of SIZE after 72 cases; shrunk 15 → 5 commands (21 attempts, 1 ms)
 
   cmds =
@@ -1891,18 +1893,18 @@ model again use the stepper (@pxref{The stepper}) or @code{tc:recheck}
       actual:   -1
   model before SIZE: #<QUEUE :ptr #S(BUFFER :CELLS #(0 0) :INPUT 0 :OUTPUT 1 :COUNT 2) :capacity 1 :items (0)>
   ...
-@end smallexample
+@end example
 
 The input index has wrapped around, and the remainder of a negative
 difference is negative. Hughes's first repair was to take the absolute
 value:
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :absolute-value))
   (tc:check 'queue-sequential :seed 1 :cases 1000))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ QUEUE-SEQUENTIAL falsified: postcondition of SIZE after 97 cases; shrunk 17 → 6 commands (44 attempts, 2 ms)
 
   cmds =
@@ -1919,7 +1921,7 @@ value:
       actual:   1
   model before SIZE: #<QUEUE :ptr #S(BUFFER :CELLS #(0 0 0) :INPUT 0 :OUTPUT 1 :COUNT 3) :capacity 2 :items (0 0)>
   ...
-@end smallexample
+@end example
 
 This needs a buffer of capacity 2 and six commands in the right order; the
 arguments that do not matter have shrunk to 0.
@@ -1982,7 +1984,7 @@ arguments, and the clauses are methods on generic functions that dispatch
 on the model state and the command. This model is written without the
 macro:
 
-@smalllisp
+@example common-lisp
 (defclass counter (st:model)
   ((count :initarg :count :initform 0 :reader counter-count)))
 
@@ -2010,7 +2012,7 @@ macro:
 
 (defmethod st:postcondition and ((state counter) (command increment) result)
   (tc:is= (+ (counter-count state) (increment-by command)) result))
-@end smalllisp
+@end example
 
 The functions:
 
@@ -2032,10 +2034,10 @@ method combination, so that a mixin or a superclass can add a condition. A
 method on them carries the qualifier @code{and}. One without it is refused when
 it is defined:
 
-@smallexample
+@example
 SPECIFICATION-ERROR: Specification error in ST:PRECONDITION: A method on ST:PRECONDITION needs the qualifier AND, but has none.
   hint: Write (defmethod ST:PRECONDITION and (...) ...).  The methods of ST:PRECONDITION are combined with AND, so that a mixin can add a condition; the only other qualifier allowed is :AROUND.
-@end smallexample
+@end example
 
 A hand-written @code{st:postcondition} method must return true itself; the rule
 that ignores the value of an assertion-style clause belongs to
@@ -2135,7 +2137,7 @@ heading of its own, so that it is not mistaken for a bug in the system.
 
 A @code{next-state} that branches on the result:
 
-@smalllisp
+@example common-lisp
 (st:defmodel counter-a () ((n :initform 0)))
 
 (st:defcommand bump-a (counter-a) ()
@@ -2145,9 +2147,9 @@ A @code{next-state} that branches on the result:
 (tc:check (tc:for-all ((cmds (st:commands 'counter-a)))
             (st:run-commands cmds))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property has a specification error at BUMP-A after 3 cases; shrunk 5 → 1 command (4 attempts, 0 ms)
 
   cmds =
@@ -2162,7 +2164,7 @@ A @code{next-state} that branches on the result:
     hint: ST:NEXT-STATE must not depend on the result: it gets a variable during generation and the real value at execution, and both must lead to the same state.  Predict the outcome from the state and the arguments; store the result, or wrap it in ST:CALL.  :CHECK-MODEL NIL turns this comparison off.
   model before BUMP-A: #<COUNTER-A :n 0>
   ...
-@end smallexample
+@end example
 
 During generation @code{result} was a variable, @code{(eql result 1)} was false, and
 the predicted state kept @code{n} at 0. At execution the result was 1. A
@@ -2175,7 +2177,7 @@ A @code{next-state} that computes with the result fails earlier, while the case
 is generated. The sequence ends at the offending step, and the run reports
 it without executing anything:
 
-@smalllisp
+@example common-lisp
 (st:defmodel counter-b () ((total :initform 0)))
 
 (st:defcommand bump-b (counter-b) ()
@@ -2185,9 +2187,9 @@ it without executing anything:
 (tc:check (tc:for-all ((cmds (st:commands 'counter-b)))
             (st:run-commands cmds))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property has a specification error at BUMP-B after 3 cases; 1 command, no smaller case found (2 attempts, 0 ms)
 
   cmds =
@@ -2202,7 +2204,7 @@ it without executing anything:
     command: #<BUMP-B>
     hint: ST:PRECONDITION and ST:NEXT-STATE also run before the system does, on variables and symbolic calls; they may store such a value or wrap it in ST:CALL, but must not inspect it.  Predict the outcome from the state and the arguments, and judge the real result in ST:POSTCONDITION.
   ...
-@end smallexample
+@end example
 
 The message says where the fault is: the error arose in @code{ST:NEXT-STATE} on
 the @emph{symbolic state}, and the offending datum is @code{#<var 1>}. The step is
@@ -2212,18 +2214,18 @@ marked @code{not executed}, because the system was never called.
 (@pxref{Commands that signal}) refuse a variable in the same way,
 instead of returning false:
 
-@smallexample
+@example
     Specification error in ST:SIGNALLED-P: ST:SIGNALLED-P was called on #<var 1>, a result that is not known yet.
-@end smallexample
+@end example
 
 Other specification errors: a precondition that held during generation and
 is false at execution; an error signalled by a model function; reading the
 context outside execution:
 
-@smallexample
+@example
 SPECIFICATION-ERROR: Specification error: ST:*CONTEXT* was read outside the execution phase.
   hint: The context exists during execution only.  ST:WEIGHT, ST:ARGUMENTS, ST:CALLOUTS, ST:PRECONDITION and ST:NEXT-STATE also run during generation and shrink validation and must not use it; pass what a call needs as an argument.
-@end smallexample
+@end example
 
 @node Using part of a result with st call
 @section Using part of a result: @code{st:call}
@@ -2235,7 +2237,7 @@ variable. It stores a @emph{symbolic call} instead: @code{(st:call 'function arg
 ...)} stands for a call to be made once its arguments are known. At
 execution the library makes the call and puts the value in its place.
 
-@smalllisp
+@example common-lisp
 (defstruct token id secret)
 
 (defvar *next-id* 0)
@@ -2263,9 +2265,9 @@ execution the library makes the call and puts the value in its place.
   (st:run-commands cmds))
 
 (tc:check 'registry-sequential :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ REGISTRY-SEQUENTIAL falsified: postcondition of LOOKUP after 10 cases; shrunk 23 → 5 commands (35 attempts, 2 ms)
 
   cmds =
@@ -2281,7 +2283,7 @@ execution the library makes the call and puts the value in its place.
       with: :LOST
   model before LOOKUP: #<REGISTRY :ids (1 2 3 4)>
   ...
-@end smallexample
+@end example
 
 Points to note:
 
@@ -2315,12 +2317,12 @@ from the failure database. A model may therefore find a symbolic value
 with @code{member}, @code{remove}, @code{position}, @code{assoc} or in an @code{eql} hash table.
 A precondition ``the id is still known'' is written the obvious way:
 
-@smalllisp
+@example common-lisp
 (st:defcommand lookup (registry) ((id (st:one-of-known ids)))
   (:weight (if ids 2 0))
   (:pre (member id ids))
   ...)
-@end smalllisp
+@end example
 
 The identity of a symbolic call follows its arguments. A call is the
 same object every time when its arguments mention a variable or another
@@ -2347,7 +2349,7 @@ declaration that keeps the pasted form free of warnings.
 A condition signalled by a command fails the step, unless the model says
 that the command may signal it. An unexpected one:
 
-@smalllisp
+@example common-lisp
 (st:defmodel boom-model () ())
 
 (st:defcommand boom (boom-model) ((x (gen:integer 0 9)))
@@ -2356,9 +2358,9 @@ that the command may signal it. An unexpected one:
 (tc:check (tc:for-all ((cmds (st:commands 'boom-model)))
             (st:run-commands cmds))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property failed: BOOM signalled SIMPLE-ERROR after 3 cases; shrunk 4 → 1 command (9 attempts, 0 ms)
 
   cmds =
@@ -2368,7 +2370,7 @@ that the command may signal it. An unexpected one:
   BOOM signalled SIMPLE-ERROR: boom 6
   model before BOOM: #<BOOM-MODEL>
   ...
-@end smallexample
+@end example
 
 @code{(:signals type ...)} declares condition types a command is allowed to
 signal. An expected condition becomes the result of the step, wrapped in a
@@ -2379,7 +2381,7 @@ signalling was right in that state.
 A stack whose @code{pop} signals on the empty stack, with a bug in its
 bookkeeping:
 
-@smalllisp
+@example common-lisp
 (define-condition empty-stack (error) ())
 
 (defstruct stack (items '()) (count 0))
@@ -2417,9 +2419,9 @@ bookkeeping:
   (st:run-commands cmds))
 
 (tc:check 'stack-sequential :seed 1 :cases 300)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ STACK-SEQUENTIAL falsified: postcondition of STACK-DEPTH after 22 cases; shrunk 13 → 2 commands (14 attempts, 0 ms)
 
   cmds =
@@ -2433,7 +2435,7 @@ bookkeeping:
       actual:   -1
   model before STACK-DEPTH: #<STACK-MODEL :items NIL>
   ...
-@end smallexample
+@end example
 
 The model predicts from its own state whether @code{pop} signals: @code{:next} is
 @code{(rest items)} in both cases, and @code{:post} tests @code{items}, not the result,
@@ -2452,11 +2454,11 @@ from the model's initial state and returns it; @code{st:cleanup} releases it.
 Both receive the model's class prototype, so methods specialise on the
 model class.
 
-@smalllisp
+@example common-lisp
 (defmethod st:setup ((m stack-model) state)
   (declare (ignore state))
   (make-stack))
-@end smalllisp
+@end example
 
 During execution @code{st:*context*} is bound to it, and @code{(st:context)} returns
 it. Every execution of a case gets a context of its own: each of the
@@ -2488,9 +2490,9 @@ argument: @code{((lo (gen:integer 0 10)) (hi (gen:integer lo 20)))}.
 @strong{Per-run filters.} @code{st:commands} takes @code{:only} and @code{:except}, lists of
 command names, and @code{:weights}, a plist from command name to weight:
 
-@smalllisp
+@example common-lisp
 (st:commands 'stack-model :except '(stack-depth) :weights '(stack-pop 5))
-@end smalllisp
+@end example
 
 @end itemize
 
@@ -2501,7 +2503,7 @@ state)} starts from a given state, which may be built from values
 generated earlier in the same property. @code{st:setup} receives that state,
 so it can set the real system up to match:
 
-@smalllisp
+@example common-lisp
 (st:defmodel tally ()
   ((total :initarg :total :initform 0)))
 
@@ -2521,9 +2523,9 @@ so it can set the real system up to match:
   (st:run-commands cmds))
 
 (tc:check 'tally-from :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ TALLY-FROM falsified: postcondition of ADD after 6 cases; 4 commands, no smaller case found (19 attempts, 1 ms)
 
   start = 5
@@ -2543,7 +2545,7 @@ so it can set the real system up to match:
   The form runs as it stands inside (st:with-context (tally :initial-state ...) ...),
   given the initial state above.
   ...
-@end smallexample
+@end example
 
 The report prints the initial state. This case is not the smallest
 possible one (a start of 10 and one @code{(add 3)} also fails): the shrinker
@@ -2568,12 +2570,12 @@ chapter at the REPL, load the file from the root of the repository and
 work in its package, which has the three nicknames of
 the setup chapter (@pxref{Setup}) and @code{bt} for @code{bordeaux-threads}:
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/stateful")
 (load "examples/ticket-dispenser.lisp")
 (in-package #:test.check.examples.ticket-dispenser)
 (setf tc:*database-mode* :off)
-@end smalllisp
+@end example
 
 @menu
 * Ticket dispenser under test::
@@ -2592,7 +2594,7 @@ A dispenser hands out ticket numbers 1, 2, 3, ... It reads a counter and
 writes it back without holding a lock, unless it was made with one. The
 class @code{dispenser} and the macro @code{with-dispenser-lock} are in the file.
 
-@smalllisp
+@example common-lisp
 (defun take-ticket (dispenser)
   "The next ticket number: 1 for the first call, then 2, and so on."
   (with-dispenser-lock (dispenser)
@@ -2607,12 +2609,12 @@ class @code{dispenser} and the macro @code{with-dispenser-lock} are in the file.
   (with-dispenser-lock (dispenser)
     (setf (last-ticket dispenser) 0)
     nil))
-@end smalllisp
+@end example
 
 @node Ticket dispenser model
 @section The model
 
-@smalllisp
+@example common-lisp
 (defvar *locked* nil
   "When true, the dispenser under test takes a lock around each call.")
 
@@ -2633,7 +2635,7 @@ class @code{dispenser} and the macro @code{with-dispenser-lock} are in the file.
 (st:defcommand reset (tickets) ()
   (:run  (reset-dispenser (st:context)))
   (:next :last 0))
-@end smalllisp
+@end example
 
 The dispenser is the context. Nothing in the model mentions threads: it
 says what a dispenser does when one command runs after another.
@@ -2642,34 +2644,34 @@ says what a dispenser does when one command runs after another.
 @section Two properties from one model
 @cindex parallel property
 
-@smalllisp
+@example common-lisp
 (tc:defproperty tickets-sequential ((cmds (st:commands 'tickets)))
   (st:run-commands cmds))
 
 (tc:defproperty tickets-parallel ((cmds (st:parallel-commands 'tickets)))
   (st:run-parallel-commands cmds))
-@end smalllisp
+@end example
 
 Sequentially the unlocked dispenser is correct:
 
-@smalllisp
+@example common-lisp
 (tc:check 'tickets-sequential :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ TICKETS-SEQUENTIAL passed 100 cases (seed 1)
   commands: 2483 in 100 sequences
    80.0% TAKE
    20.0% RESET
-@end smallexample
+@end example
 
 In parallel it is not:
 
-@smalllisp
+@example common-lisp
 (tc:check 'tickets-parallel :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ TICKETS-PARALLEL failed: no valid interleaving after 10 cases; shrunk 4 → 2 commands (9 attempts, 1 ms)
 
   cmds =
@@ -2704,7 +2706,7 @@ In parallel it is not:
    54.5% RESET
    45.5% TAKE
   parallel cases: 10, of which 3 (30%) have commands in two or more branches
-@end smallexample
+@end example
 
 Thread scheduling differs from run to run, so the numbers of a parallel
 report can differ from those shown here, such as the case that failed and
@@ -2712,18 +2714,18 @@ the threaded run (@pxref{Why parallel properties are nondeterministic}).
 
 With the lock, the same property passes:
 
-@smalllisp
+@example common-lisp
 (let ((*locked* t))
   (tc:check 'tickets-parallel :seed 1))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ TICKETS-PARALLEL passed 100 cases (seed 1)
   commands: 2483 in 100 sequences
    80.0% TAKE
    20.0% RESET
   parallel cases: 100, of which 87 (87%) have commands in two or more branches
-@end smallexample
+@end example
 
 @node What a parallel case is and how it is judged
 @section What a parallel case is and how it is judged
@@ -2834,7 +2836,7 @@ race. This dispenser returns 4 for the third ticket. Its command has a
 name of its own, since @code{take} already names a command of @code{tickets}, and a
 command name belongs to one model:
 
-@smalllisp
+@example common-lisp
 (st:defmodel wrong-tickets ()
   ((last :initform 0)))
 
@@ -2850,9 +2852,9 @@ command name belongs to one model:
 (tc:check (tc:for-all ((cmds (st:parallel-commands 'wrong-tickets)))
             (st:run-parallel-commands cmds))
           :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ anonymous property falsified: postcondition of TAKE-WRONG after 3 cases; shrunk 5 → 3 commands (13 attempts, 1 ms)
 
   cmds =
@@ -2863,7 +2865,7 @@ command name belongs to one model:
     (take-wrong)     ; => 2
     (take-wrong))    ; => 4   ✗ postcondition
   ...
-@end smallexample
+@end example
 
 The two kinds of failure have different signatures, so shrinking never
 turns one into the other: a race has the detail @code{(:no-interleaving)}, any
@@ -2984,12 +2986,12 @@ chapter at the REPL, load the file from the root of the repository and
 work in its package, which has the three nicknames of
 the setup chapter (@pxref{Setup}):
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/stateful")
 (load "examples/mocking.lisp")
 (in-package #:test.check.examples.mocking)
 (setf tc:*database-mode* :off)
-@end smalllisp
+@end example
 
 @menu
 * Shop under test::
@@ -3007,7 +3009,7 @@ the setup chapter (@pxref{Setup}):
 The special variable @code{*bug*}, defined in the file, switches on one of the
 shop's four bugs.
 
-@smalllisp
+@example common-lisp
 (define-condition gateway-timeout (error) ())
 
 (declaim (notinline create-charge)
@@ -3039,7 +3041,7 @@ when the gateway timed out."
       (when (eq *bug* :charge-on-timeout)
         (incf (shop-balance shop) amount))
       :declined)))
-@end smalllisp
+@end example
 
 The shop reaches its two services in different ways, and the library mocks
 each in the way that fits:
@@ -3064,11 +3066,11 @@ protocol, define a class of @emph{mock objects} and give the system an
 instance. Nothing global is replaced, which is the better route when the
 system allows it:
 
-@smalllisp
+@example common-lisp
 (st:defmock mock-mailer ()
   "A mailer that answers from the callouts of the running step."
   (send-mail (mailer address text)))
-@end smalllisp
+@end example
 
 @code{st:defmock} defines the class @code{mock-mailer}, a subclass of @code{st:mock},
 and for each clause @code{(generic-function lambda-list)} a method specialised
@@ -3079,7 +3081,7 @@ on it that hands the call to the callouts of the running step.
 @node Shop model
 @section The model
 
-@smalllisp
+@example common-lisp
 (st:defmodel shop-model ()
   ((booked :initform 0)))
 
@@ -3105,7 +3107,7 @@ on it that hands the call to the callouts of the running step.
 
 (tc:defproperty shop-sequential ((cmds (st:commands 'shop-model)))
   (st:run-commands cmds))
-@end smalllisp
+@end example
 
 Each clause of @code{:callouts} is @code{(name (function pattern ...) answer option
 ...)}:
@@ -3156,34 +3158,34 @@ functions it mocks. A method that reads the state or the command first, or
 builds its callouts in another way, cannot be asked ahead; then name the
 functions for the model, so that none of its commands reaches the real one:
 
-@smalllisp
+@example common-lisp
 (defmethod st:mocked-functions ((model shop-model))
   '(create-charge))
-@end smalllisp
+@end example
 
 @node A passing run and a bug
 @section A passing run and a bug
 @cindex mocking, bugs found by
 
-@smalllisp
+@example common-lisp
 (tc:check 'shop-sequential :seed 1)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✓ SHOP-SEQUENTIAL passed 100 cases (seed 1)
   commands: 2734 in 100 sequences
    50.8% BALANCE
    49.2% CHECKOUT
-@end smallexample
+@end example
 
 The first bug books a charge although the gateway timed out:
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :charge-on-timeout))
   (tc:check 'shop-sequential :seed 1 :cases 500))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ SHOP-SEQUENTIAL falsified: postcondition of BALANCE after 38 cases; shrunk 3 → 2 commands (7 attempts, 1 ms)
 
   cmds =
@@ -3208,7 +3210,7 @@ The first bug books a charge although the gateway timed out:
   commands: 59 in 38 sequences
    59.3% CHECKOUT
    40.7% BALANCE
-@end smallexample
+@end example
 
 The minimal case: one checkout of amount 1 during which the gateway timed
 out, then a balance of 1 where the model has booked nothing.
@@ -3231,7 +3233,7 @@ the function is mocked while the body runs, and each answer form is
 evaluated and answers one call that fits the patterns, in order. An entry
 without answers only mocks its function.
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :charge-on-timeout))
   (st:with-context (shop-model)
     (st:with-answers ((charge (create-charge st:_ 1)
@@ -3247,7 +3249,7 @@ without answers only mocks its function.
           (checkout 3))
         (balance)))
 ;; => (:PAID 3)
-@end smalllisp
+@end example
 
 The form reproduces the calls and their results, not the model's verdict.
 A call that fits no entry signals a @code{st:mock-failure}, as in a run; an
@@ -3257,10 +3259,10 @@ checked.
 Outside a run and outside @code{st:with-answers} nothing is mocked. Calling the
 command function bare reaches the real function:
 
-@smalllisp
+@example common-lisp
 (st:with-context (shop-model) (checkout 3))
 ;; signals: The real payment gateway was called: :SHOP 3.
-@end smalllisp
+@end example
 
 @node Mock failures
 @section Mock failures
@@ -3273,14 +3275,14 @@ Each report below is the beginning of what the run of 7.3 prints with
 another bug, the same seed included; the times and the address of the
 mock mailer differ from run to run:
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :no-receipt))   ; or :double-receipt, :wrong-amount
   (tc:check 'shop-sequential :seed 1 :cases 500))
-@end smalllisp
+@end example
 
 A call that was expected is not made (@code{*bug*} is @code{:no-receipt}):
 
-@smallexample
+@example
 ✗ SHOP-SEQUENTIAL failed: missing-call in CHECKOUT after 8 cases; shrunk 3 → 1 command (4 attempts, 1 ms)
 
   cmds =
@@ -3290,11 +3292,11 @@ A call that was expected is not made (@code{*bug*} is @code{:no-receipt}):
   CHECKOUT failed: missing-call; CHECKOUT did not call (SEND-MAIL _ _ 1), the callout RECEIPT.  It called: (CREATE-CHARGE :SHOP 1).
   model before CHECKOUT: #<SHOP-MODEL :booked 0>
   ...
-@end smallexample
+@end example
 
 A call that is not expected is made (@code{:double-receipt}):
 
-@smallexample
+@example
 ✗ SHOP-SEQUENTIAL failed: unexpected-call in CHECKOUT after 8 cases; shrunk 3 → 1 command (4 attempts, 0 ms)
 
   cmds =
@@ -3304,11 +3306,11 @@ A call that is not expected is made (@code{:double-receipt}):
   CHECKOUT failed: unexpected-call; CHECKOUT called (SEND-MAIL #<MOCK-MAILER @{1009E30FD3@}> :CUSTOMER 1), a call of SEND-MAIL more than the 1 expected.
   model before CHECKOUT: #<SHOP-MODEL :booked 0>
   ...
-@end smallexample
+@end example
 
 A call is made with arguments that fit no pattern (@code{:wrong-amount}):
 
-@smallexample
+@example
 ✗ SHOP-SEQUENTIAL failed: argument-mismatch in CHECKOUT after 8 cases; shrunk 3 → 1 command (4 attempts, 0 ms)
 
   cmds =
@@ -3318,7 +3320,7 @@ A call is made with arguments that fit no pattern (@code{:wrong-amount}):
   CHECKOUT failed: argument-mismatch; CHECKOUT called (CREATE-CHARGE :SHOP 2), but the callout CHARGE expects (CREATE-CHARGE _ 1).
   model before CHECKOUT: #<SHOP-MODEL :booked 0>
   ...
-@end smallexample
+@end example
 
 For an unexpected call and an argument mismatch the mock signals a
 @code{st:mock-failure} from inside the mocked call, so that the command stops
@@ -3404,22 +3406,22 @@ the property @code{sort-keeps-length}
 (@pxref{Reading a failure report}), in the package @code{example}. With the
 database on:
 
-@smalllisp
+@example common-lisp
 (setf tc:*database-mode* :read-write)   ; the default
 (tc:check 'sort-keeps-length :seed 42)
-@end smalllisp
+@end example
 
 the usual report is printed, and afterwards the directory holds:
 
-@smallexample
+@example
 .test-check/.gitignore
 .test-check/example__sort-keeps-length.sexp
 .test-check/example__sort-keeps-length.report
-@end smallexample
+@end example
 
 The entry file, one per property, named from the package and the name:
 
-@smallexample
+@example
 ;;; test-check regression cases.  Each entry is replayed by every run of the
 ;;; property; remove one with tc:forget or tc:recheck :prune t.
 (:format 2 :property "EXAMPLE::SORT-KEEPS-LENGTH")
@@ -3428,7 +3430,7 @@ The entry file, one per property, named from the package and the name:
  :choices (1 0 1 0 0)
  :values ("(0 0)")
  :pins ())
-@end smallexample
+@end example
 
 An entry holds the seed and size of the case the failure was found in, the
 failure signature, the choice sequence of the minimal case, and the printed
@@ -3444,13 +3446,13 @@ the entry of the circular buffer's first bug, saved by the run in
 @ref{The first bug}, with the three steps @code{(new 1)}, @code{(put q 0)} and
 @code{(size q)}; a step keeps the number it was generated with:
 
-@smallexample
+@example
 (:entry :case-seed 11904322950028659555 :size 16
  :signature (:falsified (:postcondition test.check.examples.circular-buffer::size))
  :choices ()
  :values (())
  :pins ((test.check.stateful::commands (:commands test.check.examples.circular-buffer::queue ((:step 1 (:command test.check.examples.circular-buffer::new (:n 1)) () #(0)) (:step 5 (:command test.check.examples.circular-buffer::put (:q (:var 1) :x 0)) () #(0)) (:step 7 (:command test.check.examples.circular-buffer::size (:q (:var 1))) () #()))))))
-@end smallexample
+@end example
 
 Command arguments and callout answers must consist of numbers, characters,
 strings, symbols, lists and vectors to be saved this way. Every number can
@@ -3483,11 +3485,11 @@ An entry is not removed when its case passes. It stays, and every later
 While the bug is there, the saved case fails at once, whatever the seed.
 The run reports it and generates nothing new:
 
-@smalllisp
+@example common-lisp
 (tc:check 'sort-keeps-length :seed 43)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 ✗ SORT-KEEPS-LENGTH falsified; shrunk in 2 attempts, 0 accepted (0 ms)
 
   xs = (0 0)
@@ -3499,14 +3501,14 @@ The run reports it and generates nothing new:
   seed 43, case seed 6349198060258255764, size 3
   replay: (tc:check 'example::sort-keeps-length :case-seed 6349198060258255764 :size 3)
   This is a saved regression case.
-@end smallexample
+@end example
 
 After the bug is fixed, the entry is replayed, passes, and the run goes
 on to new cases:
 
-@smallexample
+@example
 ✓ SORT-KEEPS-LENGTH passed 100 cases (seed 43); 1 saved case replayed
-@end smallexample
+@end example
 
 A run in which nothing fails writes nothing. If the bug comes back, the
 saved case catches it immediately and deterministically, which a random
@@ -3520,18 +3522,18 @@ run might not.
 @code{tc:recheck} replays the saved entries of a property and generates no new
 case. After the fix:
 
-@smalllisp
+@example common-lisp
 (tc:recheck 'sort-keeps-length)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 SORT-KEEPS-LENGTH: 1 saved case
   1: passes; kept as a regression case
-@end smallexample
+@end example
 
 With the bug still there:
 
-@smallexample
+@example
 SORT-KEEPS-LENGTH: 1 saved case
   1: still fails
 ✗ SORT-KEEPS-LENGTH falsified; shrunk in 2 attempts, 0 accepted (0 ms)
@@ -3545,7 +3547,7 @@ SORT-KEEPS-LENGTH: 1 saved case
   case seed 6349198060258255764, size 3
   replay: (tc:check 'example::sort-keeps-length :case-seed 6349198060258255764 :size 3)
   This is a saved regression case.
-@end smallexample
+@end example
 
 @code{tc:result-entry-statuses} of the result lists what each replay showed:
 
@@ -3590,7 +3592,7 @@ This is the dispenser's race as the run in
 @ref{Two properties from one model} saved it, rechecked against the
 locked dispenser with @code{(let ((*locked* t)) (tc:recheck 'tickets-parallel))}:
 
-@smallexample
+@example
 TICKETS-PARALLEL: 1 saved case
   1: did not reproduce; kept
 
@@ -3604,7 +3606,7 @@ The report that was saved with the failure:
       branch 1       │ branch 2      
       (take)  ; => 1 │ (take)  ; => 1
   ...
-@end smallexample
+@end example
 
 ``Did not reproduce'' does not mean ``fixed''. For a race it means only that
 100 attempts did not hit it.
@@ -3637,25 +3639,25 @@ If the regenerated case passes, the entry stays, and every run warns. Here
 the property's generator was changed from @code{(gen:integer)} to @code{(gen:integer
 5 9)} and the bug fixed:
 
-@smallexample
+@example
 ✓ SORT-KEEPS-LENGTH passed 100 cases (seed 1); 1 saved case replayed
   Warning: A saved case no longer matches the generators, and the case from its seed passes.  It is not known to pass.  Saved: signature (:FALSIFIED "(TEST.CHECK:IS= (COMMON-LISP:LENGTH EXAMPLE::XS) (COMMON-LISP:LENGTH EXAMPLE::SORTED))"), case seed 6349198060258255764, size 3, values ("(0 0)").  Remove it with (tc:recheck ... :prune t).
-@end smallexample
+@end example
 
-@smalllisp
+@example common-lisp
 (tc:recheck 'sort-keeps-length)
-@end smalllisp
+@end example
 
-@smallexample
+@example
 SORT-KEEPS-LENGTH: 1 saved case
   1: is stale: it no longer matches the generators
   ...
-@end smallexample
+@end example
 
 No run fails because of a stale entry. If the regenerated case fails, it
 is shrunk and replaces the entry; with the bug back in:
 
-@smallexample
+@example
 SORT-KEEPS-LENGTH: 1 saved case
   1: no longer matched the generators; the case from its seed fails
 ✗ SORT-KEEPS-LENGTH falsified; shrunk in 4 attempts, 1 accepted (0 ms)
@@ -3664,7 +3666,7 @@ SORT-KEEPS-LENGTH: 1 saved case
   ...
   The saved case no longer matches the generators (signature (:FALSIFIED "(TEST.CHECK:IS= (COMMON-LISP:LENGTH EXAMPLE::XS) (COMMON-LISP:LENGTH EXAMPLE::SORTED))"), case seed 6349198060258255764, size 3, values ("(0 0)")); it was generated again from its seed, and it still fails.
   This is a saved regression case.
-@end smallexample
+@end example
 
 What to do with a stale entry: decide whether the regression it guarded is
 still worth guarding. If the regenerated case passes, the old case is
@@ -3724,10 +3726,10 @@ database off, as this library's own suite does.
 The stepper runs a failing command sequence one command at a time against
 the real system and the model, and shows both.
 
-@smalllisp
+@example common-lisp
 (st:step-through tc:*last-failure*)                   ; the minimal case
 (st:step-through tc:*last-failure* :case :original)   ; the first failing case
-@end smalllisp
+@end example
 
 The argument is a failure, a result that has one, or a command sequence.
 
@@ -3745,13 +3747,13 @@ With @code{:trace t} the stepper does not stop. It prints what the stops would
 show. For the circular buffer's first bug, with the file loaded and in the
 package of the circular buffer example (@pxref{Circular Buffer Example}):
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :size-modulo-capacity))
   (tc:check 'queue-sequential :seed 1 :reporter nil)
   (st:step-through tc:*last-failure* :trace t))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 Tracing 3 commands of the model QUEUE.
 
 Step 1 of 3: (new 1)
@@ -3780,7 +3782,7 @@ Step 3 of 3: (size q)
       actual:   0
 
 The case fails at step 3: the postcondition of SIZE does not hold.
-@end smallexample
+@end example
 
 For each step: the command as the case has it, the call with its real
 arguments, the model before the call, the result, the slots of the model
@@ -3789,10 +3791,10 @@ that changed, and the verdict of the postcondition.
 The same output can be had for any run by binding @code{st:*step-hook*} to a
 trace hook:
 
-@smalllisp
+@example common-lisp
 (let ((st:*step-hook* (st:make-trace-hook)))
   (tc:recheck 'queue-sequential))
-@end smalllisp
+@end example
 
 @code{recheck} replays saved cases, so this traces something only when a
 failure of the property was saved with the database on.
@@ -3834,7 +3836,7 @@ the stepper without the debugger. With @code{:interactive nil} a stop that no
 handler answers continues as with @code{st:next}. This run changes the argument
 of the second step and stops at the failure:
 
-@smalllisp
+@example common-lisp
 (let ((*bug* :size-modulo-capacity))
   (handler-bind
       ((st:stepper-stop
@@ -3846,9 +3848,9 @@ of the second step and stops at the failure:
                   (st:next stop))
                  (t (st:stop-stepping stop))))))
     (st:step-through tc:*last-failure* :interactive nil)))
-@end smalllisp
+@end example
 
-@smallexample
+@example
 Stepping through 3 commands of the model QUEUE.
 
 Step 1 of 3: (new 1)
@@ -3878,7 +3880,7 @@ Step 3 of 3: (size q)
       actual:   0
 
 Stepping stopped.
-@end smallexample
+@end example
 
 @code{st:step-through} returns the execution trace of the last execution, or
 @code{nil} after @code{st:stop-stepping}.
@@ -3893,11 +3895,11 @@ came closest to explaining the failing run, or the order given as
 @code{:interleaving}, a list of branch numbers from 1, each of which takes the
 next step of that branch.
 
-@smalllisp
+@example common-lisp
 (st:step-through tc:*last-failure* :trace t)   ; after the dispenser's failure
-@end smalllisp
+@end example
 
-@smallexample
+@example
 Tracing 2 commands of the model TICKETS.
 A parallel case, run sequentially as one interleaving: the prefix, then the branches in the order (1 2).
 This is the order that came closest to explaining the failing run; there the model rejected step 2, which returned 1.  Run without threads, the steps may return other results.
@@ -3917,7 +3919,7 @@ Step 2 of 2: (take)
   postcondition: holds
 
 The case passes: 2 of 2 steps ran.
-@end smallexample
+@end example
 
 The case passes here, as the stepper warned it might: run one after the
 other, the two calls do not race. For a race the stepper shows what the
@@ -3939,7 +3941,7 @@ the run are written as property options. @code{check-property} is the form to
 use inside an existing @code{define-test}; it takes the keyword arguments of
 @code{tc:check}.
 
-@smalllisp
+@example common-lisp
 (asdf:load-system "test-check/parachute")
 
 (defpackage #:example.suite
@@ -3967,9 +3969,9 @@ use inside an existing @code{define-test}; it takes the keyword arguments of
                       :cases 50))
 
 (test 'lists :report 'plain)
-@end smalllisp
+@end example
 
-@smallexample
+@example
         ？ EXAMPLE.SUITE::LISTS
         ？   EXAMPLE.SUITE::REVERSE-INVOLUTIVE
   0.000 ✔     (check-property 'reverse-involutive)
@@ -3999,7 +4001,7 @@ The property REVERSE-IS-IDENTITY failed.
 
   seed 1, case seed 14072917602864530048, size 5
   replay: (tc:check 'example.suite::reverse-is-identity :case-seed 14072917602864530048 :size 5)
-@end smallexample
+@end example
 
 A property is one Parachute result. When it fails, the description of the
 result is the full test-check report. The result object is a
@@ -4034,22 +4036,22 @@ is a Parachute test.
 @section ``Gave up''
 @cindex gave up
 
-@smallexample
+@example
 ✗ RARE gave up
 
   1001 cases were rejected and only 0 passed.  Generate valid values directly instead of filtering them.
-@end smallexample
+@end example
 
 A run gives up when it has rejected ten times as many cases as it was
 asked to run. Cases are rejected by @code{tc:assume}, by @code{gen:such-that} after
 its retries, and by @code{gen:set} when its element generator does not yield
 enough distinct values. The property that printed this was:
 
-@smalllisp
+@example common-lisp
 (tc:defproperty rare ((x (gen:integer)))
   (tc:assume (= x 1000000))
   t)
-@end smalllisp
+@end example
 
 The remedy is the one the message names: construct values that are valid,
 instead of generating arbitrary ones and filtering
@@ -4062,13 +4064,13 @@ run says how many cases were rejected.
 @section ``Stuck'' sequences
 @cindex stuck sequences
 
-@smallexample
+@example
 ✓ anonymous property passed 100 cases (seed 1)
   commands: 91 in 100 sequences
   100.0% FIRE
   Warning: 86 of 100 command sequences (86%) ended early because no command could be generated in their last state.
   Give the commands a weight of 0 or a precondition for the states they cannot run in, or generate arguments that fit.
-@end smallexample
+@end example
 
 Command generation is @emph{stuck} in a state when it cannot produce a next
 step there: no command has a positive weight, or ten attempts in a row
@@ -4079,7 +4081,7 @@ ended this way, because it usually means that the sequences are shorter
 than intended and the model less exercised than it seems. The model that
 printed the warning above has one command that can run once:
 
-@smalllisp
+@example common-lisp
 (st:defmodel once ()
   ((done :initform nil)))
 
@@ -4087,7 +4089,7 @@ printed the warning above has one command that can run once:
   (:pre (not done))
   (:run :bang)
   (:next :done t))
-@end smalllisp
+@end example
 
 Causes and remedies:
 
@@ -4115,24 +4117,24 @@ command-frequency table shows which commands are generated at all.
 @section Flaky
 @cindex flaky
 
-@smallexample
+@example
 ✗ MOODY is flaky after 20 cases; shrunk in 1 attempt, 0 accepted (0 ms)
   The case failed (:FALSIFIED :RESULT) and then passed when it was replayed.
   The property depends on something other than its generated values.
 
   x = -2
   ...
-@end smallexample
+@end example
 
 A case failed, and the same case, replayed, passed. The property is not a
 function of its generated values. The one above counts its own calls:
 
-@smalllisp
+@example common-lisp
 (defvar *n* 0)
 
 (tc:defproperty moody ((x (gen:integer)))
   (/= (incf *n*) 20))
-@end smalllisp
+@end example
 
 A flaky failure is not shrunk in any useful way, since shrinking relies on
 replaying. Usual causes:
@@ -4165,10 +4167,10 @@ and @code{tc:recheck} replays its saved entries repeatedly
 @section ``Did not reproduce''
 @cindex did not reproduce
 
-@smallexample
+@example
 TICKETS-PARALLEL: 1 saved case
   1: did not reproduce; kept
-@end smallexample
+@end example
 
 A saved entry of a nondeterministic property (a parallel property, a
 property defined with @code{(:deterministic nil)}) or a saved timeout was
@@ -4298,26 +4300,26 @@ the failure database. System @code{test-check}.
 
 Define the property NAME.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty reverse-involutive ((xs (gen:list (gen:integer))))
   (equal xs (reverse (reverse xs))))
-@end smalllisp
+@end example
 
-@smalllisp
+@example common-lisp
 (tc:check 'reverse-involutive)
-@end smalllisp
+@end example
 
 BINDINGS is a list of (VARIABLE GENERATOR-FORM).  The bindings are generated
 in sequence, and a generator form may use the variables before it.  BODY may
 start with a documentation string and with options, each a list that starts
 with a keyword:
 
-@smallexample
+@example
 (:result BOOLEAN)         whether the body's return value counts
 (:deterministic BOOLEAN)  NIL for a body that depends on scheduling
 (:cases N) (:max-size N) (:timeout SECONDS) ...
                           defaults for the arguments of `check`
-@end smallexample
+@end example
 
 A case passes when the body signals nothing and no assertion in it was false.
 The return value counts only in boolean style: when the source of BODY names
@@ -5935,9 +5937,9 @@ A generator of recursive data.
 LEAF generates the atoms.  WRAP is a function that takes a generator of
 smaller structures and returns a generator of a structure containing them:
 
-@smalllisp
+@example common-lisp
 (gen:recursive (gen:integer) (lambda (inner) (gen:list inner)))
-@end smalllisp
+@end example
 
 Nesting goes at most MAX-DEPTH deep and grows with the size; each level halves
 the size of the level below.  Values shrink toward a leaf.
@@ -5958,11 +5960,11 @@ they are.  An enclosing collection can still drop the value as a whole.
 
 A generator that draws BINDINGS in sequence and yields the value of BODY.
 
-@smalllisp
+@example common-lisp
 (gen:let ((lo (gen:integer 0 10))
           (hi (gen:integer lo 20)))
   (cons lo hi))
-@end smalllisp
+@end example
 
 Each binding is (NAME GENERATOR-FORM).  A generator form may use the names
 bound before it, and such a form is evaluated at every draw.  A form that
@@ -5979,11 +5981,11 @@ generators.
 
 A generator of values of the type specifier TYPE.
 
-@smalllisp
+@example common-lisp
 (gen:of-type '(integer 0 100))
 (gen:of-type '(or null string))
 (gen:of-type '(member :red :green :blue))
-@end smalllisp
+@end example
 
 Supported are the numeric types with their bounds, BOOLEAN, NULL, CHARACTER
 and its subtypes, STRING, SYMBOL, KEYWORD, LIST, CONS, VECTOR and
@@ -6207,12 +6209,12 @@ Run BODY inside a context of the model class named MODEL, for use at the REPL:
 Define the model class NAME: @code{defclass} with @code{st:model} added to the
 superclasses.
 
-@smalllisp
+@example common-lisp
 (st:defmodel queue ()
   ((ptr :initform nil)
    (capacity :initform 0)
    (items :initform '())))
-@end smalllisp
+@end example
 
 The slot names are also recorded when the form is compiled, so that a
 @code{st:defcommand} later in the same file can bind them; a @code{defclass} does not
@@ -6224,13 +6226,13 @@ provide them under @code{compile-file}.
 
 Define the command NAME of the model class MODEL.
 
-@smalllisp
+@example common-lisp
 (st:defcommand put (queue) ((q ptr) (x (gen:integer)))
   (:pre  (and ptr (< (length items) capacity)))
   (:run  (q-put q x))
   (:next :items (append items (list x)))
   (:post (tc:is= result x)))
-@end smalllisp
+@end example
 
 ARGUMENTS is a list of (NAME FORM).  The forms are evaluated in order when a
 step is generated, with the model's slots and the arguments before them bound;
@@ -6243,7 +6245,7 @@ lambda list is the arguments and whose body is the :RUN clause; the command is
 executed by calling it, so a printed case runs when it is pasted.  The
 clauses:
 
-@smallexample
+@example
 (:run form ...)       the call of the real system; sees the resolved
                       arguments and `st:*context*`, but no model slot
 (:pre form ...)       the precondition
@@ -6258,7 +6260,7 @@ clauses:
 (:callouts ...)       expected external calls (mocking layer)
 (:slots name ...)     the model's slot names, for a model defined with
                       plain DEFCLASS in the same file
-@end smallexample
+@end example
 
 A :PRE or :POST clause whose source names an assertion operator, such as
 @code{tc:is=}, is in assertion style, as a property body is: its value is ignored,
@@ -6384,10 +6386,10 @@ accept a @code{st:defcommand} form whose command belonged to another model: the
 command and its function are taken from the old model and defined for the new
 one.  Returns NIL when there is no such restart.
 
-@smalllisp
+@example common-lisp
 (handler-bind ((st:command-definition-error #'st:move-command))
   (load "model.lisp"))
-@end smalllisp
+@end example
 
 The restart is there when the function of the command belongs to a command of
 another model, which is the case after the command was moved or its model
@@ -6903,10 +6905,10 @@ ST:CALL-WITH-SPECIFICATION-ERRORS for the options.
 
 A generator of command sequences for the model class named MODEL.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty queue-sequential ((cmds (st:commands 'queue)))
   (st:run-commands cmds))
-@end smalllisp
+@end example
 
 A sequence starts from the model's @code{st:initial-state}, or from INITIAL-STATE
 when it is given, for example a state built from values the property generated
@@ -7008,10 +7010,10 @@ Run the command sequence SEQUENCE, a value of @code{st:commands}, against the re
 system and judge it with the model.  Return true when every step passed, and
 the @code{st:execution-trace} as second value.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty queue-sequential ((cmds (st:commands 'queue)))
   (st:run-commands cmds))
-@end smalllisp
+@end example
 
 The verdict is recorded as one assertion in the enclosing assertion scope, so
 forms after it in a property body cannot hide a failure, and the trace is
@@ -7281,10 +7283,10 @@ failed.
 
 A generator of parallel cases for the model class named MODEL.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty queue-parallel ((cmds (st:parallel-commands 'queue)))
   (st:run-parallel-commands cmds))
-@end smalllisp
+@end example
 
 A case is a sequential prefix followed by BRANCHES branches, 2 by default or
 3, that @code{st:run-parallel-commands} runs in threads.  It is generated as one
@@ -7312,10 +7314,10 @@ Run the parallel case CASE, a value of @code{st:parallel-commands}, against the
 real system and judge it with the model.  Return true when it passed, and the
 @code{st:parallel-execution} as second value.
 
-@smalllisp
+@example common-lisp
 (tc:defproperty queue-parallel ((cmds (st:parallel-commands 'queue)))
   (st:run-parallel-commands cmds :repeat 10))
-@end smalllisp
+@end example
 
 First the case runs once without concurrency, in a context of its own: the
 prefix, then the commands of the branches in the order they were generated in,
@@ -7751,7 +7753,7 @@ outcome, or the final state for an invariant.
 A generator of the external calls COMMAND, a command instance, is expected to
 make, with their answers: the value of a hand-written @code{st:callouts} method.
 
-@smalllisp
+@example common-lisp
 (defmethod st:callouts ((state shop) (command pay))
   (st:expected-calls (command)
     (charge (payments:create-charge st:_ (amount-of command))
@@ -7760,7 +7762,7 @@ make, with their answers: the value of a hand-written @code{st:callouts} method.
     (receipt (mailer:send st:_ st:_)
              (gen:return :sent)
              (:when (eq charge :ok)))))
-@end smalllisp
+@end example
 
 Each clause is (NAME (FUNCTION PATTERN ...) ANSWER OPTION ...), exactly as in
 the (:callouts ...) clause of @code{st:defcommand}.  NAME names the callout;
@@ -7814,10 +7816,10 @@ or that reads the state or the command before it reaches @code{st:expected-calls
 cannot be asked before a case runs; name its functions here, so that no
 command of the model reaches the real function:
 
-@smalllisp
+@example common-lisp
 (defmethod st:mocked-functions ((model shop))
   '(payments:create-charge))
-@end smalllisp
+@end example
 
 A call of such a function that no callout of the running step expects fails
 the step as an unexpected call.
@@ -7844,11 +7846,11 @@ the class named TYPE instead of returning:
 Evaluate BODY, as a rule one call of a command, with external calls mocked and
 answered as CALLOUTS says:
 
-@smalllisp
+@example common-lisp
 (st:with-answers ((charge (create-charge st:_ 10) :ok)
                   (receipt (send-mail st:_ st:_ 10) :sent))
   (pay account 10))
-@end smalllisp
+@end example
 
 A report prints a step with callouts this way, so that the pasted case
 reproduces the mocked run; nothing but the mocked functions and, for a mock
@@ -7887,11 +7889,11 @@ place of the real collaborator; nothing global is replaced.
 
 Define the class NAME of mock objects and its methods.
 
-@smalllisp
+@example common-lisp
 (st:defmock mock-mailer ()
   (mailer:send (mailer address text))
   (mailer:quota (mailer &optional limit)))
-@end smalllisp
+@end example
 
 NAME becomes a class with @code{st:mock} added to SUPERCLASSES.  Each clause is
 (GENERIC-FUNCTION LAMBDA-LIST) and defines a method that hands the call, with
@@ -7947,10 +7949,10 @@ step expected.
 
 Run a failing case against the model one command at a time.
 
-@smallexample
+@example
 (st:step-through tc:*last-failure*)                  ; the minimal case
 (st:step-through tc:*last-failure* :case :original)  ; the first failing
-@end smallexample
+@end example
 
 FAILURE is a @code{tc:failure}, a @code{tc:result} that has one, or a command sequence.
 The context is established as in a run.  Before each command the stepper
@@ -7965,7 +7967,7 @@ the debugger; in an image whose debugger is disabled, as under sbcl
 is driven by these restarts, each of which is also a function of the same
 name:
 
-@smallexample
+@example
 st:next                execute this command, stop before the next
 st:run-to-failure      go on to the first step that fails
 st:step-into           execute this command under CL:STEP
@@ -7976,7 +7978,7 @@ st:skip                drop this command; warns about later steps that
 st:use-arguments       run this step with other arguments, a plist
 st:inspect-model       inspect the model state, then stop here again
 st:stop-stepping       leave the stepper
-@end smallexample
+@end example
 
 After a step that failed the stepper stops once more, with
 @code{st:restart-from-start}, @code{st:inspect-model} and @code{st:stop-stepping}.  A skipped
@@ -8185,7 +8187,7 @@ Return the data form of VALUE: a form built from numbers, characters, strings,
 interned symbols, lists and vectors only, which the failure database can write
 and from which ST:LOAD-DATA-FORM rebuilds VALUE without evaluating anything.
 
-@smallexample
+@example
 a variable                    (:var n)
 a symbolic call               (:call name form ...)
 a signalled object            (:signals type)
@@ -8193,7 +8195,7 @@ a list of literals            (quote list)
 a list with symbolic parts    (:list form ...) or (:list* form ... tail)
 a vector with symbolic parts  (:vector form ...)
 anything else that is allowed itself
-@end smallexample
+@end example
 
 A literal list is quoted so that it cannot be mistaken for one of the tagged
 forms.  An atom is allowed when the failure database of the core can save it,
@@ -8291,12 +8293,12 @@ nickname. System @code{test-check/parachute}.
 Define the property NAME as @code{tc:defproperty} does, and a Parachute test of the
 same name that runs it.
 
-@smalllisp
+@example common-lisp
 (define-property-test reverse-involutive ((xs (gen:list (gen:integer))))
   :parent lists
   (:cases 500)
   (equal xs (reverse (reverse xs))))
-@end smalllisp
+@end example
 
 BINDINGS and BODY are those of @code{tc:defproperty}.  Keyword options at the head
 of BODY, such as :PARENT or :DEPENDS-ON, go to @code{parachute:define-test}; a
@@ -8310,11 +8312,11 @@ documentation string may come before or after them.  Run options for
 Run PROPERTY, a property or the name of one, as one Parachute result; for use
 inside @code{parachute:define-test}.
 
-@smalllisp
+@example common-lisp
 (parachute:define-test arithmetic
   (check-property 'addition-commutes :cases 500)
   (check-property (tc:for-all ((x (gen:integer))) (= x (- (- x))))))
-@end smalllisp
+@end example
 
 CHECK-ARGUMENTS are keyword arguments for @code{tc:check}.  The result passes when
 the property does.  When it fails, the result fails and its description is the
