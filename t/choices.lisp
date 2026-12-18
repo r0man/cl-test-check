@@ -1,4 +1,4 @@
-;;;; choices.lisp --- tests of choice buffers, spans and replay (plan 4.2)
+;;;; choices.lisp --- tests of choice buffers, spans and replay
 
 (in-package #:test.check.tests)
 

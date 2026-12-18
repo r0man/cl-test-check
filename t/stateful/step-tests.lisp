@@ -1,4 +1,4 @@
-;;;; step-tests.lisp --- the stepper and trace mode (PLAN 5.9, phase 5)
+;;;; step-tests.lisp --- the stepper and trace mode
 
 (in-package #:test.check.stateful.tests)
 
@@ -338,7 +338,7 @@ longer fit the model:") output))
                       (rest (st:execution-trace-entries trace)))))))))
 
 (define-test use-arguments-recomputes-the-callouts
-  ;; Other arguments call for other callouts (D24): the charge is expected
+  ;; Other arguments call for other callouts: the charge is expected
   ;; with the new amount, and keeps its answer.
   (let ((*package* (find-package '#:test.check.stateful.tests))
         (sequence (sequence-from-buffers 'shop-model
@@ -462,7 +462,8 @@ longer fit the model:") output))
     (fail (st:stop-stepping))))
 
 (define-test step-into-does-not-depend-on-a-method-a-user-can-replace
-  ;; The tracing method that D3 advertises; it must not disable STEP-INTO.
+  ;; A tracing method around ST:EXECUTE, as a user may define; it must
+  ;; not disable STEP-INTO.
   (let* ((seen 0)
          (method (defmethod st:execute :around ((command st:command) context)
                    (declare (ignorable context))

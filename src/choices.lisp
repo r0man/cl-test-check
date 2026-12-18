@@ -1,4 +1,4 @@
-;;;; choices.lisp --- choice buffers, spans, pinned values, replay (plan 4.2)
+;;;; choices.lisp --- choice buffers, spans, pinned values, replay
 
 (in-package #:test.check)
 

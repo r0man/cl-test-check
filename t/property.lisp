@@ -1,11 +1,10 @@
 ;;;; property.lisp --- tests of properties, assertions and the runner
-;;;; (plan 4.4)
 
 (in-package #:test.check.tests)
 
 (define-test properties)
 
-;;; Styles (D19)
+;;; Styles
 
 (tc:defproperty reverse-involutive ((xs (gen:list (gen:integer))))
   "Reversing twice gives the original list."
@@ -133,7 +132,7 @@
     (true (contains-p "expected: 4" text))
     (true (contains-p "actual:   5" text))))
 
-;;; The first failing event (D21)
+;;; The first failing event
 
 (define-test a-false-assertion-then-an-error-is-falsified
   :parent properties
@@ -224,7 +223,7 @@
                                        (recurse-forever x))
                                      t))))))
 
-;;; Scopes (D15)
+;;; Scopes
 
 (define-test a-nested-scope-fails-nothing
   :parent properties
@@ -264,7 +263,7 @@
 (define-test a-layer-records-its-own-verdict
   :parent properties
   ;; The layer evaluates a check in a scope of its own, decides, and
-  ;; records one assertion whose detail becomes the signature (D18).
+  ;; records one assertion whose detail becomes the signature.
   (let* ((result (quiet-check
                   (tc:for-all ((x (gen:integer)))
                     (verdict-of
@@ -306,7 +305,7 @@
     (p:is = runs (tc:failure-case-number failure))
     (true (>= (first (minimal-values result)) 5))))
 
-;;; Observations (D13)
+;;; Observations
 
 (define-test the-body-records-into-the-observation
   :parent properties
@@ -423,7 +422,7 @@
 
 (define-test a-failing-case-is-reproduced-from-its-seed-and-size
   :parent properties
-  ;; D12: the case seed and the size are enough; no predecessor is
+  ;; The case seed and the size are enough; no predecessor is
   ;; generated again.
   (let* ((property (tc:for-all ((xs (gen:list (gen:integer)))
                                 (y (gen:integer)))
@@ -478,7 +477,7 @@
     (true (< 0 (tc:result-cases result) 50))
     (true (contains-p "time budget" (first (tc:result-warnings result))))))
 
-;;; Timeouts (D11)
+;;; Timeouts
 
 (define-test a-slow-case-fails-as-timeout
   :parent properties
@@ -531,7 +530,7 @@
                 internal-time-units-per-second)
              5))))
 
-;;; Determinism (D13)
+;;; Determinism
 
 (define-test a-deterministic-property-that-passes-on-replay-is-flaky
   :parent properties

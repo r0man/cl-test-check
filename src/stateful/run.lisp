@@ -1,15 +1,15 @@
 ;;;; run.lisp --- sequential execution of a command sequence
 ;;;;
-;;;; PLAN 5.5.  `execute-sequence` runs a case against the real system and
-;;;; returns a trace; `st:run-commands` adds what a property needs: the
-;;;; trace goes into the observation of the case (D13) and the verdict is
-;;;; recorded as one assertion (D19).
+;;;; `execute-sequence` runs a case against the real system and returns a
+;;;; trace; `st:run-commands` adds what a property needs: the trace goes
+;;;; into the observation of the case and the verdict is recorded as one
+;;;; assertion.
 ;;;;
 ;;;; SEAMS.  The parallel layer runs its prefix and its sequential check
 ;;;; with `execute-sequence`, whose trace hands back the environment and
 ;;;; the dynamic state.  The stepper and tracing share `*step-hook*`, which
-;;;; is called before and after every command and is NIL in normal runs
-;;;; (5.9).  The mocking layer adds its failure kinds by returning one from
+;;;; is called before and after every command and is NIL in normal runs.
+;;;; The mocking layer adds its failure kinds by returning one from
 ;;;; `step-failure-class`.
 
 (in-package #:test.check.stateful)
@@ -90,7 +90,7 @@ objects themselves may have been changed by later steps."
 
 (defstruct (execution-trace (:constructor make-execution-trace (sequence))
                             (:copier nil))
-  "What one execution of a command sequence showed (D13).
+  "What one execution of a command sequence showed.
 
 SEQUENCE is the case and ENTRIES a list of `st:trace-entry` objects, one
 for each step that was reached, in order.  FAILURE is the entry of the
@@ -145,7 +145,7 @@ passed."))
 (defgeneric command-timeout (command)
   (:documentation
    "The timeout of COMMAND in seconds, or NIL for none.  Timeouts are
-cooperative (D11): the call is measured, and a step that returns late
+cooperative: the call is measured, and a step that returns late
 fails as a timeout.  `st:defcommand` defines a method for (:timeout
 seconds).  The default is NIL.")
   (:method ((command command))
@@ -154,7 +154,7 @@ seconds).  The default is NIL.")
 (defgeneric step-failure-class (kind)
   (:documentation
    "The failure class, a keyword of the core, of a case whose first
-failing check is of KIND (D18).  The mocking layer adds methods for its
+failing check is of KIND.  The mocking layer adds methods for its
 kinds.")
   (:method ((kind (eql :postcondition))) :falsified)
   (:method ((kind (eql :invariant))) :falsified)
@@ -165,7 +165,7 @@ kinds.")
 (defgeneric call-with-callouts (callouts command environment function)
   (:documentation
    "Call FUNCTION, of no arguments, which executes COMMAND, while the
-external calls in CALLOUTS, the callouts of the command's step (5.8), are
+external calls in CALLOUTS, the callouts of the command's step, are
 mocked.  Return what FUNCTION returned and, as second value, NIL or the
 mock failure of the step: a list (KIND MESSAGE) whose KIND
 `step-failure-class` knows.  ENVIRONMENT resolves what CALLOUTS holds.
@@ -180,7 +180,7 @@ layer defines the method for its representation of CALLOUTS.")
 
 (defvar *step-hook* nil
   "A function that is called between the commands of an execution, or
-NIL, as in normal runs.  The stepper and tracing share it (5.9).
+NIL, as in normal runs.  The stepper and tracing share it.
 
 It is called as (hook :before execution step command) before a command
 runs, with the arguments already resolved, and as (hook :after execution
@@ -244,8 +244,7 @@ hand.")
 
 (defun check-model-agreement (symbolic dynamic environment command)
   "Signal a specification error unless the symbolic state SYMBOLIC,
-resolved against ENVIRONMENT, is `st:state-equal` to the state DYNAMIC
-\(5.5 step 7, D16)."
+resolved against ENVIRONMENT, is `st:state-equal` to the state DYNAMIC."
   (let ((resolved (call-with-specification-errors
                    (lambda () (resolve symbolic environment))
                    :phase :dynamic :operation 'next-state
@@ -266,7 +265,7 @@ state computed from the real result~A.~%  predicted: ~S~%  computed:  ~S"
          :state dynamic
          :hint (format nil "ST:NEXT-STATE must not depend on the result: ~
 it gets a variable during generation and the real value at execution, and ~
-both must lead to the same state (D16).  Predict the outcome from the ~
+both must lead to the same state.  Predict the outcome from the ~
 state and the arguments; store the result, or wrap it in ST:CALL.  ~
 :CHECK-MODEL NIL turns this comparison off."))))))
 
@@ -390,8 +389,8 @@ the execution may go on with the next step."
       continuep)))
 
 (defun perform-step (execution step entry)
-  "The eight steps of 5.5 for STEP, whose trace entry is ENTRY.  Return
-true when the step passed.  A fault of the model is signalled as a
+  "The eight steps of executing STEP, numbered in the body, whose trace
+entry is ENTRY.  Return true when the step passed.  A fault of the model is signalled as a
 specification error."
   (let* ((trace (execution-trace execution))
          (environment (execution-environment execution))
@@ -430,7 +429,7 @@ specification error."
                     ((functionp decision)
                      (setf wrapper decision))
                     ((typep decision 'command)
-                     ;; Other arguments call for other callouts (D24).
+                     ;; Other arguments call for other callouts.
                      (setf callouts (model 'callouts decision
                                            (lambda ()
                                              (validated-callouts
@@ -542,7 +541,7 @@ result or on the real system.")))
                                      (next-state state command result)
                                      command state)
                                     environment)))))
-                ;; 7. Advance the symbolic state and compare (D16).
+                ;; 7. Advance the symbolic state and compare.
                 (when (execution-check-model execution)
                   (let ((symbolic (symbolic-next-state
                                    (execution-symbolic-state execution)
@@ -575,12 +574,12 @@ result or on the real system.")))
 return its `st:execution-trace`.
 
 The execution runs inside `st:call-with-context`, which receives the
-initial state of the case (D23), with `st:*context*` bound.  For each step
+initial state of the case, with `st:*context*` bound.  For each step
 it resolves the arguments, checks the precondition on the dynamic state,
 calls `st:execute` and measures it, records the result, checks the
 postcondition against the state before the call, advances the dynamic
 state, compares it with the symbolic state resolved against the results
-\(D16; CHECK-MODEL NIL turns that off), and checks the invariant.  It stops
+\(CHECK-MODEL NIL turns that off), and checks the invariant.  It stops
 at the first step that fails.
 
 Nothing is recorded in the running case; `st:run-commands` does that.
@@ -612,7 +611,7 @@ STEP-HOOK is called around every command; see `st:*step-hook*`."
 (defgeneric stepping-sequence (value observation)
   (:documentation
    "The command sequence that `st:step-through` walks for VALUE, a pinned
-value of a test case, or NIL when VALUE is not a case of this layer (5.9).
+value of a test case, or NIL when VALUE is not a case of this layer.
 OBSERVATION is the observation of the failing attempt, or NIL.  A command
 sequence is walked as it is; the parallel layer returns one interleaving of
 its case, to be run sequentially.")
@@ -674,7 +673,7 @@ the step, or of the command, at which the model signalled."
       (t (format nil "~(~A~) at ~S" (trace-entry-verdict entry) name)))))
 
 (defun failure-detail (entry)
-  "The signature detail of a sequential failure at ENTRY (D18): the kind
+  "The signature detail of a sequential failure at ENTRY: the kind
 of check that failed and the name of the step's command; for an
 unexpected condition also its class."
   (let ((name (command-name (trace-entry-command entry))))

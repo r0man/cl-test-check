@@ -1,4 +1,4 @@
-;;;; report-tests.lisp --- reports of sequential failures (PLAN 5.10)
+;;;; report-tests.lisp --- reports of sequential failures
 
 (in-package #:test.check.stateful.tests)
 
@@ -201,7 +201,7 @@
     (true (search "COMMAND-SEQUENCE" (prin1-to-string sequence)
                   :test #'char-equal))))
 
-;;; A case that starts from a given state (D23)
+;;; A case that starts from a given state
 
 (tc:defproperty tally-from-a-generated-state
     ((start (gen:integer 0 5))

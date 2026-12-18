@@ -1,5 +1,4 @@
 ;;;; property.lisp --- properties, assertions and the running of one case
-;;;; (plan 4.4)
 
 (in-package #:test.check)
 
@@ -26,7 +25,7 @@ generated values.  Made by `defproperty` and `for-all`."
   ;; body; or NIL.  A failure is reported with the values this yields for
   ;; its case, whatever the body did to the ones it was given.
   (values-function nil :type (or null function) :read-only t)
-  ;; When the body's return value counts (D19): :ALWAYS, :NEVER, or
+  ;; When the body's return value counts: :ALWAYS, :NEVER, or
   ;; :UNLESS-ASSERTED, in a case that evaluated no assertion.
   (result-mode :unless-asserted
    :type (member :always :never :unless-asserted) :read-only t)
@@ -55,7 +54,7 @@ return NIL if ERRORP is false."
   (setf (gethash (property-name property) *properties*) property)
   (property-name property))
 
-;;; Assertion operators and the style of a body (D19)
+;;; Assertion operators and the style of a body
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *assertion-operators* (make-hash-table :test 'eq)
@@ -71,7 +70,7 @@ return NIL if ERRORP is false."
 `defproperty` searches the source of a body, without expanding macros,
 for the names of assertion operators.  A body that mentions one is in
 assertion style, and its return value is ignored; otherwise its return
-value counts (D19).  A layer registers every operator of its own that
+value counts.  A layer registers every operator of its own that
 records an assertion with `record-assertion`.  The registration takes
 effect at compile time, so it must come before the properties that use
 the operator, in an earlier file or form."
@@ -183,7 +182,7 @@ a freshly generated case."
 or NIL when it is a freshly generated case or no case is running.
 
 It is the (class detail) signature of the failure under investigation: in
-every attempt of the shrinker (D18), in the one run of the minimal case
+every attempt of the shrinker, in the one run of the minimal case
 for the report, and in the runs that the SHRINK-MORE and DEBUG-MINIMAL
 restarts make.  A body that can fail in several ways in one run, as one
 that repeats an execution can, uses it to decide which failure counts."
@@ -203,8 +202,8 @@ case is running in the current thread."
                 (error "No case is running in this thread."))))
 
 (defun mark-nondeterministic ()
-  "Mark the running property as nondeterministic for the rest of its run
-\(D13), as a body does whose outcome depends on thread scheduling.
+  "Mark the running property as nondeterministic for the rest of its run,
+as a body does whose outcome depends on thread scheduling.
 
 A failure of such a property is never classed `flaky`: its report is
 rendered from the observation of the failing attempt and no replay is
@@ -238,14 +237,14 @@ returns DEFAULT and the writer does nothing."
 (defun observe (key value)
   "Record VALUE under KEY in the observation of the running case and
 return VALUE.  The failure keeps the observation of the last failing
-attempt at each case, and reports are rendered from it (D13); see
+attempt at each case, and reports are rendered from it; see
 `observation-note` and `report-note`.  Outside a case this does
 nothing."
   (when *run*
     (setf (getf (observation-notes (run-observation *run*)) key) value))
   value)
 
-;;; Assertions (D15)
+;;; Assertions
 
 (declaim (inline note-passed-assertion))
 (defun note-passed-assertion ()
@@ -290,16 +289,16 @@ NIL."
                                   (failure-class :falsified) no-shrink)
   "Record an assertion that held if PASSED is true, in the innermost
 assertion scope, and return T or NIL accordingly.  Never transfers
-control (D15).  This is the function behind `is`, `is=` and `is<`, and
+control.  This is the function behind `is`, `is=` and `is<`, and
 the way a layer records a verdict of its own.
 
 FORM is the source form shown in reports, OPERATOR its operator,
 ARGUMENTS the list of values that were compared, and MESSAGE a string for
 the report.  The remaining arguments matter when the assertion is false
-and is the first failing event of a case (D21):
+and is the first failing event of a case:
 
-DETAIL replaces the printed FORM as the detail of the failure signature
-\(D18); it must be comparable with EQUAL and printable readably.
+DETAIL replaces the printed FORM as the detail of the failure signature;
+it must be comparable with EQUAL and printable readably.
 FAILURE-CLASS is the class the case fails with, by default :FALSIFIED.
 NO-SHRINK true makes the runner report the case as it is, without
 shrinking, and start no further case."
@@ -483,7 +482,7 @@ overruns, signals or is interrupted."
 (defun case-signature (run exit elapsed)
   "The failure signature of the case RUN has just finished, or NIL when
 it passed.  EXIT says how the body ended and ELAPSED how long it took, in
-internal time units.  The first failing event decides (D21)."
+internal time units.  The first failing event decides."
   (let* ((observation (run-observation run))
          (scope (run-scope run))
          (first-record (first (observation-failures observation))))
@@ -646,7 +645,7 @@ was being generated, because it has no record to generate from."
 
 (defun start-fresh-case (run seed number)
   "Prepare RUN's source to generate case NUMBER of a run seeded with
-SEED (D12).  The case seed stays an unboxed word on its way into the
+SEED.  The case seed stays an unboxed word on its way into the
 generator."
   (declare (type run run) (type u64 seed)
            (type (integer 0 #.most-positive-fixnum) number))
@@ -762,7 +761,7 @@ list that starts with a keyword:
                             defaults for the arguments of `check`
 
 A case passes when the body signals nothing and no assertion in it was
-false.  The return value counts only in boolean style (D19): when the
+false.  The return value counts only in boolean style: when the
 source of BODY names no assertion operator (`is`, `is=`, `is<`, and what
 `define-assertion-operator` registered), and then only in a case that
 evaluated no assertion.  (:result t) makes it count always, (:result nil)

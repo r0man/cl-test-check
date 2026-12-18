@@ -1,4 +1,4 @@
-;;;; performance.lisp --- tests of speed and memory (plan 1, 4.1, 4.5, 8)
+;;;; performance.lisp --- tests of speed and memory
 ;;;;
 ;;;; The thresholds are fixed; a regression fails the suite.
 

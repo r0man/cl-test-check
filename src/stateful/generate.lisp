@@ -1,12 +1,11 @@
 ;;;; generate.lisp --- command sequences: generation and validation
 ;;;;
-;;;; PLAN 5.4.  `st:commands` is an ordinary generator whose value, a
-;;;; command sequence, is pinned in the core test case (4.2, D10).  The
-;;;; pinned-value protocol is spread over three files: generation,
+;;;; `st:commands` is an ordinary generator whose value, a command
+;;;; sequence, is pinned in the core test case.  The pinned-value protocol is spread over three files: generation,
 ;;;; validation and the data form here, the shrink passes in shrink.lisp,
 ;;;; printing in report.lisp.
 ;;;;
-;;;; SEAMS FOR THE MOCKING LAYER (5.8).  A step's expected callouts are
+;;;; SEAMS FOR THE MOCKING LAYER.  A step's expected callouts are
 ;;;; drawn from `st:callouts`, after the arguments and from the same step
 ;;;; buffer, and stored in the step untouched.  Two generic functions with
 ;;;; trivial defaults are all this file knows about them: `callout-answers`
@@ -122,7 +121,7 @@ while the case was generated or validated, or NIL.")
 step of the case, or NIL when no step had been made yet."))
   (:documentation
    "A sequential test case: a vector of steps and the state they start
-from.  This is the value `st:commands` generates and pins (D10): what
+from.  This is the value `st:commands` generates and pins: what
 `st:run-commands` runs, what a report prints and what the failure database
 saves.  It is immutable; shrinking and validation make new ones."))
 
@@ -131,7 +130,7 @@ saves.  It is immutable; shrinking and validation make new ones."))
 `st:step` objects in execution order.")
   (sequence-initial-state "The model state the command sequence starts
 from: the model's `st:initial-state`, or the :INITIAL-STATE given to
-`st:commands` (D23).  It holds no symbolic value.")
+`st:commands`.  It holds no symbolic value.")
   (sequence-stuck-p "True when the generation of the command sequence
 ended because no command could be generated in its last state.")
   (sequence-fault "The specification error the model signalled while the
@@ -193,7 +192,7 @@ command of the spec's model and its :ONLY and :EXCEPT let it through."
                 (sequence-model sequence) (sequence-length sequence)))))
 
 ;;; ------------------------------------------------------------------
-;;; Seams for callouts (5.8)
+;;; Seams for callouts
 ;;; ------------------------------------------------------------------
 
 (defgeneric callout-answers (callouts)
@@ -210,7 +209,7 @@ CALLOUTS and the method for it.")
 (defgeneric validated-callouts (state command callouts)
   (:documentation
    "The callouts COMMAND expects in STATE, computed again from CALLOUTS,
-what the step held before the steps ahead of it changed (5.8): an answer
+what the step held before the steps ahead of it changed: an answer
 whose call is no longer expected is dropped, and a call that is newly
 expected takes its simplest answer.  Returns CALLOUTS itself when nothing
 changed.  The default returns CALLOUTS.")
@@ -235,7 +234,7 @@ generator is drawn from, any other value is a constant."
   "A generator of what one step of the command PROTOTYPE needs in STATE:
 a list of the argument plist, the command and the expected callouts.  The
 arguments come first and the callouts second, from one source, so one
-buffer covers both (5.4)."
+buffer covers both."
   (let ((name (class-name (class-of prototype))))
     (gen:make-generator
      (lambda (source size)
@@ -423,8 +422,7 @@ sequence has SIZE / 2 steps on average."
   (tc:draw-boolean source size (+ size 2)))
 
 (defun generate-sequence (spec source size &key keep-faults)
-  "Generate a command sequence for SPEC with choices from SOURCE at SIZE
-\(5.4).
+  "Generate a command sequence for SPEC with choices from SOURCE at SIZE.
 
 A specification error of the model is signalled, unless KEEP-FAULTS is
 true: the sequence then ends where the model signalled and is returned
@@ -510,7 +508,7 @@ with the error as its `st:sequence-fault`."
 (defun validate-steps-to-fault (state steps)
   "Thread the symbolic STATE through STEPS and drop every step that uses
 an unbound variable or whose precondition fails; compute the callouts of
-the others again (5.4).  No system call is made.
+the others again.  No system call is made.
 
 Return the surviving steps as a list, true when anything changed, and the
 final state.  When the model signals a specification error at a step, the
@@ -553,7 +551,7 @@ last one kept, are the fourth and fifth values."
 (defun validate-steps (state steps)
   "Thread the symbolic STATE through STEPS and drop every step that uses
 an unbound variable or whose precondition fails; compute the callouts of
-the others again (5.4).  No system call is made.  Return the surviving
+the others again.  No system call is made.  Return the surviving
 steps as a list, true when anything changed, and the final state.  A
 specification error of the model is signalled."
   (multiple-value-bind (kept changedp state fault)
@@ -642,7 +640,7 @@ itself when it is valid as it stands."
     (st:run-commands cmds))
 
 A sequence starts from the model's `st:initial-state`, or from
-INITIAL-STATE when it is given (D23), for example a state built from
+INITIAL-STATE when it is given, for example a state built from
 values the property generated before.  Before each step a choice whose
 odds follow the size decides whether to go on.  A command is chosen among
 those whose `st:weight` is positive in the current symbolic state; its
@@ -693,7 +691,7 @@ the simplest."
        (svref elements (tc:draw-choice source (1- (length elements))))))))
 
 ;;; ------------------------------------------------------------------
-;;; Saving and loading (4.6, 5.4)
+;;; Saving and loading
 ;;; ------------------------------------------------------------------
 
 (defmethod tc:pinned-value-data-form ((value command-sequence))
@@ -732,7 +730,7 @@ the simplest."
         ;; A saved case is a regression case.  If the model no longer
         ;; accepts its steps as they are, replaying what is left of it
         ;; would report a different, shorter case as passing; the entry
-        ;; is stale instead (4.6).  A model that signals is no better.
+        ;; is stale instead.  A model that signals is no better.
         (multiple-value-bind (kept changedp)
             (handler-case (validate-steps (commands-spec-initial-state spec)
                                           (coerce steps 'simple-vector))

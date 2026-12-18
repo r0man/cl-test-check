@@ -1,7 +1,7 @@
-;;;; report.lisp --- the report protocol and the terminal reporter (plan 4.6)
+;;;; report.lisp --- the report protocol and the terminal reporter
 ;;;;
 ;;;; Reports are rendered from the observations a failure stores, never
-;;;; from a second run (D13).
+;;;; from a second run.
 
 (in-package #:test.check)
 

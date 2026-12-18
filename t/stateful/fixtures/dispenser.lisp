@@ -1,6 +1,6 @@
 ;;;; dispenser.lisp --- the ticket dispenser, racy and locked
 ;;;;
-;;;; A system under test for the library's own suite (PLAN 8, phase 6).
+;;;; A system under test for the library's own suite.
 ;;;; It does not depend on the library.
 
 (defpackage #:test.check.fixtures.dispenser

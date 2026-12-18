@@ -1,4 +1,4 @@
-;;;; database.lisp --- tests of the failure database (plan 4.6, D22)
+;;;; database.lisp --- tests of the failure database
 
 (in-package #:test.check.tests)
 

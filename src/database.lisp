@@ -1,4 +1,4 @@
-;;;; database.lisp --- the failure database (plan 4.6, D22)
+;;;; database.lisp --- the failure database
 ;;;;
 ;;;; One entry file per property under `*database-directory*`.  An entry is
 ;;;; a regression case: it stays until the user removes it, and every run

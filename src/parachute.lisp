@@ -1,4 +1,4 @@
-;;;; parachute.lisp --- test-check properties as Parachute tests (plan 6)
+;;;; parachute.lisp --- test-check properties as Parachute tests
 
 (defpackage #:test.check.parachute
   (:documentation

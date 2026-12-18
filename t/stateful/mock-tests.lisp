@@ -1,4 +1,4 @@
-;;;; mock-tests.lisp --- callouts and mocks (PLAN 5.8, D24, phase 5)
+;;;; mock-tests.lisp --- callouts and mocks
 
 (in-package #:test.check.stateful.tests)
 
@@ -972,7 +972,7 @@ different answers."
             (failure-detail result))))
     ;; With the sequential run on, the same bug fails without concurrency,
     ;; with the detail of a sequential failure: a failure met in threads
-    ;; carries :THREADED in front (D18).
+    ;; carries :THREADED in front.
     (with-mock-desk-mode (:silent)
       (let ((result (quiet-check 'mock-desk-parallel :seed 4 :cases 60)))
         (is equal '(:missing-call mock-desk-quote) (failure-detail result))))
@@ -1607,7 +1607,7 @@ different answers."
                       (refused '((t (create-charge st:_) :ok)))))
     (true (contains-p "cannot name a callout"
                       (refused '((pi (create-charge st:_) :ok)))))
-    ;; Nothing is shadowed silently (5.3).
+    ;; Nothing is shadowed silently.
     (true (contains-p "argument and a callout named AMOUNT"
                       (refused '((amount (create-charge st:_) :ok)))))
     (true (contains-p "name of a slot"

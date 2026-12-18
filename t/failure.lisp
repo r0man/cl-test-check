@@ -1,5 +1,4 @@
 ;;;; failure.lisp --- tests of failure objects, restarts and reports
-;;;; (plan 4.6)
 
 (in-package #:test.check.tests)
 
@@ -12,7 +11,7 @@
            (tc:is (< x 10)))
          arguments))
 
-(define-test a-failure-holds-what-the-plan-lists
+(define-test a-failure-holds-its-details
   :parent failures
   (let* ((result (failing-result :seed 9))
          (failure (tc:result-failure result)))
