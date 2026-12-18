@@ -38,7 +38,12 @@
      (list #:asd-systems ''("test-check"
                             "test-check/stateful"
                             "test-check/parachute")
-           #:asd-test-systems ''("test-check/tests")))
+           #:phases
+           #~(modify-phases %standard-phases
+               (add-after 'build 'install-manual
+                 (lambda _
+                   (invoke "make" "install-info"
+                           (string-append "prefix=" #$output)))))))
     ;; For the manual: makeinfo for Info and HTML, Pygments to highlight
     ;; its Lisp code in HTML, and TeX for the PDF.
     (native-inputs (list python-pygments

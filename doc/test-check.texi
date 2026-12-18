@@ -516,7 +516,9 @@ guix shell -D -f guix.scm -- make doc    # all three
 To read the Info
 manual in Emacs, type @kbd{C-u C-h i} and give it the file
 @file{doc/test-check.info}, or run @code{info doc/test-check.info} in a
-terminal.
+terminal.  @code{make install-info} installs it under
+@code{$(prefix)/share/info}, by default @file{/usr/local/share/info}; pass
+@code{prefix=} or @code{infodir=} to install it elsewhere.
 
 The HTML manual is published to GitHub Pages, at
 @uref{https://r0man.github.io/cl-test-check/}, with the PDF beside it at

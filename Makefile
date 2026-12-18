@@ -34,7 +34,7 @@ $(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
 endef
 
 .PHONY: test test-core test-stateful test-parachute compile bench shrinking-challenge \
-        doc info html pdf clean
+        doc info html pdf install-info clean
 
 test: test-core test-stateful test-parachute
 
@@ -80,6 +80,19 @@ MANUAL_SOURCES = $(MANUAL) doc/shrinking-challenge.texi doc/manual.css
 doc: info html pdf
 
 info: doc/test-check.info
+
+# Install the Info manual, by the GNU directory conventions:
+#   make install-info prefix=/usr/local
+# It does not update the Info dir file; package managers do that.
+prefix ?= /usr/local
+datarootdir ?= $(prefix)/share
+infodir ?= $(datarootdir)/info
+INSTALL ?= install
+INSTALL_DATA ?= $(INSTALL) -m 644
+
+install-info: doc/test-check.info
+	$(INSTALL) -d $(DESTDIR)$(infodir)
+	$(INSTALL_DATA) doc/test-check.info $(DESTDIR)$(infodir)/test-check.info
 
 doc/test-check.info: $(MANUAL_SOURCES)
 	$(MAKEINFO) --no-split -o $@ $(MANUAL)
