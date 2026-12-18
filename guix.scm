@@ -2,6 +2,7 @@
 ;;;
 ;;; Development shell:   guix shell -D -f guix.scm
 ;;; Run the test suite:  guix shell -D -f guix.scm -- make test
+;;; Build the manual:    guix shell -D -f guix.scm -- make doc
 ;;; Build the package:   guix build -f guix.scm
 ;;;
 ;;; The file evaluates to the package for SBCL.  It also defines the package
@@ -17,7 +18,9 @@
              ((guix licenses) #:prefix license:)
              (guix packages)
              (gnu packages lisp-check) ;sbcl-parachute
-             (gnu packages lisp-xyz))
+             (gnu packages lisp-xyz)
+             (gnu packages tex)       ;texlive-scheme-basic, texlive-texinfo
+             (gnu packages texinfo))
 
 (define %source-dir (dirname (current-filename)))
 
@@ -35,6 +38,8 @@
                             "test-check/stateful"
                             "test-check/parachute")
            #:asd-test-systems ''("test-check/tests")))
+    ;; For the manual: makeinfo for Info and HTML, TeX for the PDF.
+    (native-inputs (list texinfo texlive-scheme-basic texlive-texinfo))
     (inputs (list sbcl-alexandria
                   sbcl-bordeaux-threads
                   sbcl-closer-mop

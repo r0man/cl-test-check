@@ -1,9 +1,9 @@
 ;;;; mocking.lisp --- a command whose external calls are mocked
 ;;;;
-;;;; The third worked example of doc/guide.md: a shop whose checkout calls
-;;;; a payment gateway and a mailer.  Neither exists in the test.  The
-;;;; model says which calls a checkout is expected to make and generates
-;;;; their answers, a gateway timeout among them.
+;;;; The third worked example of the manual (doc/test-check.texi): a shop
+;;;; whose checkout calls a payment gateway and a mailer.  Neither exists in
+;;;; the test.  The model says which calls a checkout is expected to make
+;;;; and generates their answers, a gateway timeout among them.
 ;;;;
 ;;;; The two services show the two ways a mock is installed:
 ;;;;

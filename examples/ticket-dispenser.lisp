@@ -1,9 +1,10 @@
 ;;;; ticket-dispenser.lisp --- a race condition found by a parallel property
 ;;;;
-;;;; The second worked example of doc/guide.md: a ticket dispenser whose
-;;;; TAKE-TICKET reads a counter and writes it back without a lock.  One
-;;;; model serves a sequential property, which passes, and a parallel
-;;;; property, which finds two threads that were handed the same ticket.
+;;;; The second worked example of the manual (doc/test-check.texi): a
+;;;; ticket dispenser whose TAKE-TICKET reads a counter and writes it back
+;;;; without a lock.  One model serves a sequential property, which
+;;;; passes, and a parallel property, which finds two threads that were
+;;;; handed the same ticket.
 ;;;;
 ;;;; Load it after the system "test-check/stateful":
 ;;;;

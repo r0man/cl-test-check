@@ -145,45 +145,78 @@ frequent ones the shortest first."
       (concatenate 'string (subseq text 0 (- limit 3)) "...")
       text))
 
+(defun texinfo-escape (text)
+  "TEXT with the characters special to Texinfo, @ { and }, escaped."
+  (with-output-to-string (out)
+    (loop for char across text
+          do (when (find char "@{}")
+               (write-char #\@ out))
+             (write-char char out))))
+
+(defun texinfo-code (text)
+  "TEXT as Texinfo code."
+  (format nil "@code{~A}" (texinfo-escape text)))
+
+(defun texinfo-text (text)
+  "TEXT, plain text in which a span between backquotes is code, as
+Texinfo."
+  (with-output-to-string (out)
+    (loop with start = 0
+          for open = (position #\` text :start start)
+          for close = (and open (position #\` text :start (1+ open)))
+          while close
+          do (write-string (texinfo-escape (subseq text start open)) out)
+             (write-string (texinfo-code (subseq text (1+ open) close)) out)
+             (setf start (1+ close))
+          finally (write-string (texinfo-escape (subseq text start)) out))))
+
 (defun write-results-table (results stream)
-  "Write RESULTS as a Markdown table to STREAM."
-  (format stream "| Challenge | Failed | Minimal | Attempts: median | 90% | ~
-                  max | Budget ended |~%")
-  (format stream "|---|---:|---:|---:|---:|---:|---:|~%")
+  "Write RESULTS as a Texinfo table to STREAM."
+  (format stream "@multitable @columnfractions .34 .1 .1 .12 .08 .08 .1~%")
+  (format stream "@headitem Challenge @tab Failed @tab Minimal ~
+                  @tab Attempts: median @tab 90% @tab max @tab Budget ended~%")
   (dolist (result results)
     (let ((attempts (challenge-result-attempts result)))
-      (format stream "| `~(~A~)` | ~D/~D | ~D/~D | ~@[~D~] | ~@[~D~] | ~@[~D~] ~
-                      | ~D |~%"
-              (challenge-name (challenge-result-challenge result))
+      (format stream "@item ~A @tab ~D/~D @tab ~D/~D @tab ~@[~D~] ~
+                      @tab ~@[~D~] @tab ~@[~D~] @tab ~D~%"
+              (texinfo-code (string-downcase
+                             (challenge-name (challenge-result-challenge result))))
               (challenge-result-found result) (challenge-result-runs result)
               (challenge-result-minimal result) (challenge-result-found result)
               (median attempts) (quantile attempts 9/10)
               (and attempts (reduce #'max attempts))
-              (challenge-result-stopped result)))))
+              (challenge-result-stopped result))))
+  (format stream "@end multitable~%"))
 
 (defun write-results-details (results stream)
   "Write the definition and the non-minimal results of each of RESULTS
-to STREAM in Markdown."
+to STREAM in Texinfo."
   (dolist (result results)
     (let ((challenge (challenge-result-challenge result)))
-      (format stream "~%### `~(~A~)`~%~%~A~%~%- Known minimum: `~A`~%"
-              (challenge-name challenge)
-              (challenge-description challenge)
-              (challenge-minimal challenge))
-      (format stream "~@[- Unsure: ~A~%~]" (challenge-caveat challenge))
+      (format stream "~%@subheading ~A~%~%~A~%~%@itemize @bullet~%~
+                      @item~%Known minimum: ~A~%"
+              (texinfo-code (string-downcase (challenge-name challenge)))
+              (texinfo-text (challenge-description challenge))
+              (texinfo-code (challenge-minimal challenge)))
+      (when (challenge-caveat challenge)
+        (format stream "@item~%Unsure: ~A~%"
+                (texinfo-text (challenge-caveat challenge))))
       (let ((others (typical-others result))
             (missed (- (challenge-result-found result)
                        (challenge-result-minimal result))))
         (if (zerop missed)
-            (format stream "- Every failing run reached the minimum.~%")
+            (format stream "@item~%Every failing run reached the minimum.~%")
             (progn
-              (format stream "- ~D of ~D failing runs ended elsewhere, in ~D ~
-                              distinct result~:P.  Most frequent:~%"
+              (format stream "@item~%~D of ~D failing runs ended elsewhere, ~
+                              in ~D distinct result~:P.  Most frequent:~%~
+                              @itemize @minus~%"
                       missed (challenge-result-found result)
                       (length (challenge-result-others result)))
               (loop for (text . count) in others
-                    do (format stream "  - ~D×: `~A`~%" count
-                               (shorten text)))))))))
+                    do (format stream "@item~%~D×: ~A~%" count
+                               (texinfo-code (shorten text))))
+              (format stream "@end itemize~%"))))
+      (format stream "@end itemize~%"))))
 
 (defun print-results (results &optional (stream *standard-output*))
   "Print RESULTS as plain text to STREAM."
@@ -205,34 +238,41 @@ to STREAM in Markdown."
             do (format stream "    ~3D× ~A~%" count (shorten text 100))))))
 
 (defparameter *report-preface*
-  "# Shrinking-challenge results
+  "@c Generated by `make shrinking-challenge'; do not edit by hand.
+@c This file is included by test-check.texi.
 
-Generated by `make shrinking-challenge`; do not edit by hand.
-
-The problems are those of the public shrinking challenge
-\(github.com/jlink/shrinking-challenge).  They were written down from
-memory, without access to the repository, as properties in
-`bench/shrinking-challenge/`.  Where the exact original definition is in
-doubt, the section of the problem says so under \"Unsure\".
+The problems are those of the public
+@uref{https://github.com/jlink/shrinking-challenge, shrinking challenge}.
+They were written down from memory, without access to the repository, as
+properties in @file{bench/shrinking-challenge/}.  Where the exact original
+definition is in doubt, the section of the problem says so under
+``Unsure''.  @code{make shrinking-challenge} runs them and writes this
+appendix.
 
 Each property is checked under the run seeds 0 to ~D with the default
 shrink budget (~D attempts, ~D seconds).  The table counts:
 
-- **Failed**: runs in which the property failed at all.
-- **Minimal**: failing runs whose shrunk counterexample is the known
-  minimum of the problem, as the challenge states it.
-- **Attempts**: how often shrinking ran the property.
-- **Budget ended**: runs in which a shrink budget stopped shrinking.
+@table @asis
+@item Failed
+runs in which the property failed at all.
+@item Minimal
+failing runs whose shrunk counterexample is the known minimum of the
+problem, as the challenge states it.
+@item Attempts
+how often shrinking ran the property.
+@item Budget ended
+runs in which a shrink budget stopped shrinking.
+@end table
 
 Integers here are drawn with the sign in the low bit of the choice, so
 among values of one magnitude the positive one is the simpler: where the
-challenge lists `-1` before `1`, the minimum is taken with `1` first.
-
+challenge lists @code{-1} before @code{1}, the minimum is taken with
+@code{1} first.
 ")
 
 (defun write-shrinking-challenge-report (path &key (seeds 100))
   "Run every challenge under SEEDS seeds and write the report to PATH
-in Markdown.  Also print the plain table."
+in Texinfo, for inclusion in the manual.  Also print the plain table."
   (let ((results (run-shrinking-challenge :seeds seeds)))
     (print-results results)
     (ensure-directories-exist path)
@@ -240,13 +280,14 @@ in Markdown.  Also print the plain table."
                                  :external-format :utf-8)
       (format stream *report-preface* (1- seeds)
               tc:*default-shrink-attempts* tc:*default-shrink-seconds*)
-      (format stream "## Results~%~%~A ~A, test-check ~A.~%~%"
-              (lisp-implementation-type) (lisp-implementation-version)
+      (format stream "~%@heading Results~%~%~A ~A, test-check ~A.~%~%"
+              (texinfo-escape (lisp-implementation-type))
+              (texinfo-escape (lisp-implementation-version))
               (asdf:component-version (asdf:find-system "test-check")))
       (write-results-table results stream)
-      (format stream "~%## Problems~%")
+      (format stream "~%@heading Problems~%")
       (write-results-details results stream)
-      (format stream "~%## Weak spots~%~%")
+      (format stream "~%@heading Weak spots~%~%")
       (let ((weak (remove-if (lambda (result)
                                (= (challenge-result-minimal result)
                                   (challenge-result-found result)
@@ -255,13 +296,19 @@ in Markdown.  Also print the plain table."
         (if (null weak)
             (format stream "None: every run of every problem failed and ~
                             shrank to the known minimum.~%")
-            (dolist (result weak)
-              (format stream "- `~(~A~)`: ~D of ~D runs failed, ~D of them ~
-                              reached the minimum.~@[  ~A~]~%"
-                      (challenge-name (challenge-result-challenge result))
-                      (challenge-result-found result)
-                      (challenge-result-runs result)
-                      (challenge-result-minimal result)
-                      (challenge-weakness
-                       (challenge-result-challenge result)))))))
+            (progn
+              (format stream "@itemize @bullet~%")
+              (dolist (result weak)
+                (format stream "@item~%~A: ~D of ~D runs failed, ~D of them ~
+                                reached the minimum.~@[  ~A~]~%"
+                        (texinfo-code
+                         (string-downcase
+                          (challenge-name (challenge-result-challenge result))))
+                        (challenge-result-found result)
+                        (challenge-result-runs result)
+                        (challenge-result-minimal result)
+                        (let ((weakness (challenge-weakness
+                                         (challenge-result-challenge result))))
+                          (and weakness (texinfo-text weakness)))))
+              (format stream "@end itemize~%")))))
     results))

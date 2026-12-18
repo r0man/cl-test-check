@@ -3,3 +3,6 @@
 \#*\#
 .\#*
 .test-check/
+/doc/html/
+/doc/test-check.info
+/doc/test-check.pdf

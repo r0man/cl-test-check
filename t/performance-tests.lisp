@@ -383,7 +383,8 @@ fails when two of them are 10 or more."
 ;;; Shrink quality
 ;;;
 ;;; Problems of the public shrinking challenge (the full set, over 100
-;;; seeds, is in bench/shrinking-challenge/ and doc/shrinking-challenge.md).
+;;; seeds, is in bench/shrinking-challenge/ and in the manual's appendix,
+;;; doc/shrinking-challenge.texi).
 ;;; Each is run here under the seeds 0 to 19.  The floor is the number of
 ;;; runs that must reach the known minimum, and the ceiling bounds the
 ;;; attempts of any one run.
