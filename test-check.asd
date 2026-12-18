@@ -38,7 +38,7 @@ fails when a test does, as `make test` does."
                (:file "report")
                (:file "database")
                (:file "runner"))
-  :in-order-to ((test-op (test-op "test-check/tests"))))
+  :in-order-to ((test-op (test-op "test-check/core-tests"))))
 
 (defsystem "test-check/stateful"
   :description "Stateful, model-based testing in the style of eqc_statem."
@@ -59,7 +59,8 @@ fails when a test does, as `make test` does."
                (:file "report")
                (:file "parallel")
                (:file "mock")
-               (:file "step")))
+               (:file "step"))
+  :in-order-to ((test-op (test-op "test-check/stateful-tests"))))
 
 (defsystem "test-check/parachute"
   :description "test-check properties as Parachute tests."
@@ -68,7 +69,8 @@ fails when a test does, as `make test` does."
   :license "MIT"
   :depends-on ("test-check" "parachute")
   :pathname "src/"
-  :components ((:file "parachute")))
+  :components ((:file "parachute"))
+  :in-order-to ((test-op (test-op "test-check/parachute-tests"))))
 
 ;;; The library's own suite, written with Parachute.
 
