@@ -1,0 +1,67 @@
+name: Pages
+
+# Build the manual (Info, HTML and PDF) and publish the HTML, with the PDF
+# beside it, to GitHub Pages.  Pull requests only build it, so that a change
+# that breaks the manual fails before it is merged; a push to main also
+# deploys it.  The tools come from the native inputs of guix.scm.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # /gnu/store cannot be cached (restoring it fails), but the cache of
+      # the channel checkouts and substitute lookups speeds up `guix pull`.
+      - name: Cache Guix
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/guix
+          key: guix-${{ runner.os }}-pages-${{ github.sha }}
+          restore-keys: |
+            guix-${{ runner.os }}-pages-
+
+      - name: Install Guix
+        uses: PromyLOPh/guix-install-action@v1
+
+      - name: Build the manual
+        run: guix shell -D -f guix.scm -- make doc
+
+      - name: Add the PDF to the site
+        run: cp doc/test-check.pdf doc/html/test-check.pdf
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: doc/html
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

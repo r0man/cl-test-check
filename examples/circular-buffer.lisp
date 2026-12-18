@@ -1,9 +1,9 @@
 ;;;; circular-buffer.lisp --- a bounded queue tested against a model
 ;;;;
-;;;; The first worked example of doc/guide.md: John Hughes's circular
-;;;; buffer from "Testing the Hard Stuff and Staying Sane", with its three
-;;;; bugs, and a sequential model written with ST:DEFMODEL and
-;;;; ST:DEFCOMMAND.
+;;;; The first worked example of the manual (doc/test-check.texi): John
+;;;; Hughes's circular buffer from "Testing the Hard Stuff and Staying
+;;;; Sane", with its three bugs, and a sequential model written with
+;;;; ST:DEFMODEL and ST:DEFCOMMAND.
 ;;;;
 ;;;; Load it after the system "test-check/stateful":
 ;;;;

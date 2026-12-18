@@ -33,7 +33,8 @@ $(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
   --eval '(let ((r (parachute:test (quote $(2)) :report (quote parachute:plain)))) (uiop:quit (if (eq :passed (parachute:status r)) 0 1)))'
 endef
 
-.PHONY: test test-core test-stateful test-parachute compile bench shrinking-challenge clean
+.PHONY: test test-core test-stateful test-parachute compile bench shrinking-challenge \
+        doc info html pdf clean
 
 test: test-core test-stateful test-parachute
 
@@ -60,12 +61,45 @@ bench:
 	  --eval '(test.check.bench:run)' \
 	  $(LISP_EXIT)
 
-# The shrinking-challenge problems; rewrites doc/shrinking-challenge.md.
+# The shrinking-challenge problems; rewrites doc/shrinking-challenge.texi,
+# an appendix of the manual.
 shrinking-challenge:
 	$(LISP) $(LISP_FLAGS) $(LOAD_ASD) \
 	  --eval '(asdf:load-system "test-check/bench")' \
-	  --eval '(test.check.bench:write-shrinking-challenge-report "doc/shrinking-challenge.md")' \
+	  --eval '(test.check.bench:write-shrinking-challenge-report "doc/shrinking-challenge.texi")' \
 	  $(LISP_EXIT)
+
+# The manual, in Texinfo, as Info, HTML and PDF.  Building it needs GNU
+# Texinfo, and TeX for the PDF; the Guix development shell has both:
+#   guix shell -D -f guix.scm -- make doc
+MAKEINFO ?= makeinfo
+TEXI2PDF ?= texi2pdf
+MANUAL = doc/test-check.texi
+MANUAL_SOURCES = $(MANUAL) doc/shrinking-challenge.texi doc/manual.css
+
+doc: info html pdf
+
+info: doc/test-check.info
+
+doc/test-check.info: $(MANUAL_SOURCES)
+	$(MAKEINFO) --no-split -o $@ $(MANUAL)
+
+# The HTML manual, on one page, with the stylesheet inlined.  The table of
+# contents at the top is its navigation: the bars and menus of the nodes are
+# left out.  doc/html/ is the tree the Pages workflow publishes.
+html: doc/html/index.html
+
+doc/html/index.html: $(MANUAL_SOURCES)
+	rm -rf doc/html
+	mkdir -p doc/html
+	$(MAKEINFO) --html --no-split -c HEADERS=0 -c FORMAT_MENU=nomenu \
+	  --css-include=doc/manual.css -o $@ $(MANUAL)
+
+pdf: doc/test-check.pdf
+
+doc/test-check.pdf: $(MANUAL_SOURCES)
+	cd doc && $(TEXI2PDF) --batch --clean -o test-check.pdf test-check.texi
 
 clean:
 	find . -name '*.fasl' -delete
+	rm -rf doc/html doc/test-check.info doc/test-check.pdf
