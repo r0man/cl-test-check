@@ -84,7 +84,8 @@ info: doc/test-check.info
 doc/test-check.info: $(MANUAL_SOURCES)
 	$(MAKEINFO) --no-split -o $@ $(MANUAL)
 
-# The HTML manual, on one page, with the stylesheet inlined.  The table of
+# The HTML manual, on one page, with the stylesheet inlined and the Lisp
+# examples (@example common-lisp) highlighted by Pygments.  The table of
 # contents at the top is its navigation: the bars and menus of the nodes are
 # left out.  doc/html/ is the tree the Pages workflow publishes.
 html: doc/html/index.html
@@ -93,7 +94,8 @@ doc/html/index.html: $(MANUAL_SOURCES)
 	rm -rf doc/html
 	mkdir -p doc/html
 	$(MAKEINFO) --html --no-split -c HEADERS=0 -c FORMAT_MENU=nomenu \
-	  --css-include=doc/manual.css -o $@ $(MANUAL)
+	  -c HIGHLIGHT_SYNTAX=pygments --css-include=doc/manual.css \
+	  -o $@ $(MANUAL)
 
 pdf: doc/test-check.pdf
 

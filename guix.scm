@@ -19,6 +19,7 @@
              (guix packages)
              (gnu packages lisp-check) ;sbcl-parachute
              (gnu packages lisp-xyz)
+             (gnu packages python-build) ;python-pygments
              (gnu packages tex)       ;texlive-scheme-basic, texlive-texinfo
              (gnu packages texinfo))
 
@@ -38,8 +39,12 @@
                             "test-check/stateful"
                             "test-check/parachute")
            #:asd-test-systems ''("test-check/tests")))
-    ;; For the manual: makeinfo for Info and HTML, TeX for the PDF.
-    (native-inputs (list texinfo texlive-scheme-basic texlive-texinfo))
+    ;; For the manual: makeinfo for Info and HTML, Pygments to highlight
+    ;; its Lisp code in HTML, and TeX for the PDF.
+    (native-inputs (list python-pygments
+                         texinfo-7
+                         texlive-scheme-basic
+                         texlive-texinfo))
     (inputs (list sbcl-alexandria
                   sbcl-bordeaux-threads
                   sbcl-closer-mop
